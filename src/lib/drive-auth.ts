@@ -35,6 +35,14 @@ function loadGoogleScript(): Promise<void> {
   return scriptPromise;
 }
 
+function formatOAuthError(error: string, errorDescription?: string): string {
+  const combined = `${error} ${errorDescription ?? ""}`.toLowerCase();
+  if (combined.includes("access_denied") || combined.includes("verification")) {
+    return "Google blocked sign-in: add your Gmail as a Test user in Google Cloud Console (see Settings help below).";
+  }
+  return errorDescription || error;
+}
+
 function requestToken(prompt: "" | "consent" | "select_account"): Promise<string> {
   const clientId = getClientId();
   if (!clientId) return Promise.reject(new Error("Google Client ID is not configured"));
@@ -47,7 +55,7 @@ function requestToken(prompt: "" | "consent" | "select_account"): Promise<string
           scope: DRIVE_SCOPE,
           callback: (response) => {
             if (response.error) {
-              reject(new Error(response.error));
+              reject(new Error(formatOAuthError(response.error, response.error_description)));
               return;
             }
             cachedToken = response.access_token;
@@ -101,6 +109,7 @@ declare global {
               access_token: string;
               expires_in?: number;
               error?: string;
+              error_description?: string;
             }) => void;
           }) => { requestAccessToken: (options?: { prompt?: string }) => void };
           revoke: (token: string, callback: () => void) => void;

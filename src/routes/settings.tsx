@@ -153,6 +153,46 @@ function SettingsPage() {
           After syncing, open Google Drive and look for folder <strong>{DRIVE_FOLDER_NAME}</strong> in My Drive.
         </p>
 
+        <div className="rounded-2xl border border-border/40 bg-muted/30 p-4 text-sm space-y-3">
+          <p className="font-medium">Google sign-in blocked? (Error 403)</p>
+          <p className="text-muted-foreground">
+            Google renamed the menu. Test users are <strong>not</strong> on the old &quot;OAuth consent screen&quot; page anymore.
+          </p>
+          <ol className="text-muted-foreground space-y-1.5 list-decimal pl-4">
+            <li>
+              Open{" "}
+              <a
+                href="https://console.cloud.google.com/auth/audience"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-primary underline"
+              >
+                Google Cloud → Google Auth Platform → Audience
+              </a>
+            </li>
+            <li>If you see &quot;Get started&quot;, complete the setup wizard first — choose <strong>External</strong> (not Internal)</li>
+            <li>On the <strong>Audience</strong> tab, confirm Publishing status is <strong>Testing</strong></li>
+            <li>Scroll to <strong>Test users</strong> → <strong>Add users</strong></li>
+            <li>Add your Gmail (e.g. the one shown in the Google error)</li>
+            <li>
+              Then open{" "}
+              <a
+                href="https://console.cloud.google.com/auth/clients"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-primary underline"
+              >
+                Clients
+              </a>
+              {" "}→ your Web client → add <code className="text-xs bg-secondary px-1 rounded">https://expense-nine-nu.vercel.app</code> under Authorized JavaScript origins
+            </li>
+            <li>Save, wait 1–2 minutes, sign in again</li>
+          </ol>
+          <p className="text-xs text-muted-foreground">
+            Can&apos;t find it? Hamburger menu → APIs &amp; Services → <strong>Google Auth Platform</strong> → <strong>Audience</strong>.
+          </p>
+        </div>
+
         {!googleConfigured ? (
           <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm">
             <p className="font-medium">Google sign-in not configured on this site</p>
