@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { Cloud, CloudOff, ExternalLink, Loader2, RefreshCw, ShieldCheck } from "lucide-react";
 import { useBudget } from "@/lib/store";
-import { DRIVE_FOLDER_NAME, SHARED_FILE_NAME, monthFileName } from "@/lib/drive-sync";
+import { DRIVE_FOLDER_NAME } from "@/lib/drive-sync";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Input } from "@/components/ui/input";
@@ -140,9 +140,17 @@ function SettingsPage() {
           </div>
         </div>
 
+        <div className="rounded-2xl border border-border/40 bg-muted/30 p-4 text-sm space-y-2">
+          <p className="font-medium">Download vs Google Drive sync</p>
+          <ul className="text-muted-foreground space-y-1 list-disc pl-4">
+            <li><strong>Download CSV/JSON</strong> saves a file to your phone or laptop — not Google Drive.</li>
+            <li><strong>Save to Google Drive</strong> (Expenses page) puts a file in the <strong>{DRIVE_FOLDER_NAME}</strong> folder.</li>
+            <li><strong>Sign in + Sync now</strong> backs up all budget data automatically into that same folder.</li>
+          </ul>
+        </div>
+
         <p className="text-sm text-muted-foreground">
-          Sign in with Google to back up and sync. Files live in folder <strong>{DRIVE_FOLDER_NAME}</strong>:
-          one <strong>{SHARED_FILE_NAME}</strong> for settings/goals, plus <strong>budget-YYYY-MM.json</strong> per month (e.g. {monthFileName("2026-03")}).
+          After syncing, open Google Drive and look for folder <strong>{DRIVE_FOLDER_NAME}</strong> in My Drive.
         </p>
 
         {!googleConfigured ? (

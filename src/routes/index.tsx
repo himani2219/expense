@@ -3,7 +3,8 @@ import { useMemo, useState } from "react";
 import { motion } from "framer-motion";
 import { ChevronLeft, ChevronRight, Download, Plus, Trash2, Pencil } from "lucide-react";
 import { useBudget, formatMoney, prettyMonth, shiftMonth, monthKey } from "@/lib/store";
-import { downloadMonthExpenses } from "@/lib/export-expenses";
+import { saveMonthExpenses } from "@/lib/export-expenses";
+import { isGoogleConfigured } from "@/lib/drive-auth";
 import { toast } from "sonner";
 import { ProgressRing } from "@/components/ProgressRing";
 import { Button } from "@/components/ui/button";
@@ -28,7 +29,7 @@ export const Route = createFileRoute("/")({
 });
 
 function Index() {
-  const { state, currentMonth, setCurrentMonth, categoriesForMonth, spentByCategory, addCategory, updateCategory, deleteCategory, copyCategoriesFrom } = useBudget();
+  const { state, currentMonth, setCurrentMonth, googleConnected, signInWithGoogle, categoriesForMonth, spentByCategory, addCategory, updateCategory, deleteCategory, copyCategoriesFrom } = useBudget();
   const [editing, setEditing] = useState<Category | null>(null);
   const [creating, setCreating] = useState(false);
   const [confirmDel, setConfirmDel] = useState<Category | null>(null);
@@ -97,18 +98,40 @@ function Index() {
         <Button
           variant="outline"
           className="rounded-2xl shrink-0 w-full sm:w-auto"
-          onClick={() => {
+          onClick={async () => {
             const count = state.expenses.filter((e) => monthKey(e.date) === currentMonth).length;
             if (count === 0) {
               toast.error(`No expenses in ${prettyMonth(currentMonth)}`);
               return;
             }
-            downloadMonthExpenses(state.expenses, state.categories, currentMonth, state.settings.currency, "csv");
-            toast.success(`Downloaded ${prettyMonth(currentMonth)} expenses`);
+            if (!googleConnected) {
+              if (!isGoogleConfigured()) {
+                toast.error("Sign in via Settings → Google Drive sync first");
+                return;
+              }
+              await signInWithGoogle();
+            }
+            try {
+              const result = await saveMonthExpenses(
+                state.expenses,
+                state.categories,
+                currentMonth,
+                state.settings.currency,
+                "csv",
+                { download: true, uploadToDrive: true },
+              );
+              toast.success("Downloaded & saved to Budget Bestie folder", {
+                action: result.folderUrl
+                  ? { label: "Open Drive", onClick: () => window.open(result.folderUrl, "_blank") }
+                  : undefined,
+              });
+            } catch (error) {
+              toast.error(error instanceof Error ? error.message : "Drive save failed");
+            }
           }}
         >
           <Download className="size-4 mr-1.5" />
-          Download month
+          Download & save to Drive
         </Button>
       </motion.section>
 

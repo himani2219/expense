@@ -36,6 +36,7 @@ export type DriveSaveResult = {
   modifiedTime: string;
   webViewLink: string;
   fileCount: number;
+  folderName: string;
 };
 
 export type SyncStatus = "idle" | "loading" | "syncing" | "synced" | "offline" | "error" | "conflict";
@@ -46,14 +47,13 @@ type DriveFileMeta = {
   modifiedTime: string;
   webViewLink?: string;
   trashed?: boolean;
+  parents?: string[];
 };
+
+const FIELDS = "id,name,modifiedTime,webViewLink,parents";
 
 function driveFolderUrl(folderId: string) {
   return `https://drive.google.com/drive/folders/${folderId}`;
-}
-
-function driveFileUrl(fileId: string, webViewLink?: string) {
-  return webViewLink ?? `https://drive.google.com/file/d/${fileId}/view`;
 }
 
 async function driveFetch(path: string, token: string, init?: RequestInit): Promise<Response> {
@@ -71,10 +71,10 @@ async function driveFetch(path: string, token: string, init?: RequestInit): Prom
   return response;
 }
 
-async function getToken(): Promise<string> {
+async function getToken(interactive = true): Promise<string> {
   let token = await getAccessToken({ interactive: false });
-  if (!token) token = await getAccessToken({ interactive: true });
-  if (!token) throw new Error("Not signed in to Google — please sign in again from Settings");
+  if (!token && interactive) token = await getAccessToken({ interactive: true });
+  if (!token) throw new Error("Not signed in to Google — open Settings and tap Sign in with Google");
   return token;
 }
 
@@ -97,6 +97,7 @@ async function findOrCreateFolder(token: string): Promise<string> {
   const result = (await list.json()) as { files: Array<{ id: string }> };
   if (result.files[0]) {
     setStoredFolderId(result.files[0].id);
+    setStoredDriveUrl(driveFolderUrl(result.files[0].id));
     return result.files[0].id;
   }
 
@@ -106,6 +107,7 @@ async function findOrCreateFolder(token: string): Promise<string> {
     body: JSON.stringify({
       name: DRIVE_FOLDER_NAME,
       mimeType: "application/vnd.google-apps.folder",
+      parents: ["root"],
     }),
   });
   const folder = (await create.json()) as { id: string };
@@ -117,11 +119,30 @@ async function findOrCreateFolder(token: string): Promise<string> {
 async function listFolderFiles(token: string, folderId: string): Promise<DriveFileMeta[]> {
   const query = encodeURIComponent(`'${folderId}' in parents and trashed=false`);
   const list = await driveFetch(
-    `/files?q=${query}&fields=files(id,name,modifiedTime,webViewLink)&spaces=drive&pageSize=200`,
+    `/files?q=${query}&fields=files(${FIELDS})&spaces=drive&pageSize=200`,
     token,
   );
   const result = (await list.json()) as { files: DriveFileMeta[] };
   return result.files ?? [];
+}
+
+async function findFileByName(token: string, fileName: string): Promise<DriveFileMeta | null> {
+  const query = encodeURIComponent(`name='${fileName}' and trashed=false`);
+  const list = await driveFetch(`/files?q=${query}&fields=files(${FIELDS})&spaces=drive&pageSize=10`, token);
+  const result = (await list.json()) as { files: DriveFileMeta[] };
+  return result.files.find((f) => f.name === fileName) ?? null;
+}
+
+async function moveFileToFolder(token: string, fileId: string, folderId: string, parents?: string[]) {
+  const currentParents = parents?.filter((p) => p !== folderId) ?? [];
+  if (currentParents.length === 0) return;
+
+  const removeParents = currentParents.join(",");
+  await driveFetch(
+    `/files/${fileId}?addParents=${folderId}&removeParents=${removeParents}&fields=id`,
+    token,
+    { method: "PATCH" },
+  );
 }
 
 async function readFileJson<T>(token: string, fileId: string): Promise<T> {
@@ -129,63 +150,41 @@ async function readFileJson<T>(token: string, fileId: string): Promise<T> {
   return JSON.parse(await content.text()) as T;
 }
 
-async function upsertJsonFile(
+async function patchFileContent(
+  token: string,
+  fileId: string,
+  body: string,
+  mimeType: string,
+): Promise<DriveFileMeta> {
+  const response = await fetch(
+    `https://www.googleapis.com/upload/drive/v3/files/${fileId}?uploadType=media&fields=${FIELDS}`,
+    {
+      method: "PATCH",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": mimeType,
+      },
+      body,
+    },
+  );
+  if (!response.ok) {
+    const err = await response.text().catch(() => "");
+    throw new Error(`Drive upload failed (${response.status}): ${err}`);
+  }
+  return (await response.json()) as DriveFileMeta;
+}
+
+async function createFileInFolder(
   token: string,
   folderId: string,
   fileName: string,
-  payload: unknown,
-  registry: DriveFileRegistry,
+  body: string,
+  mimeType: string,
 ): Promise<DriveFileMeta> {
-  const body = JSON.stringify(payload);
-  const fields = "id,name,modifiedTime,webViewLink";
-  const existing = registry[fileName];
-
-  if (existing?.id) {
-    try {
-      const response = await fetch(
-        `https://www.googleapis.com/upload/drive/v3/files/${existing.id}?uploadType=media&fields=${fields}`,
-        {
-          method: "PATCH",
-          headers: {
-            Authorization: `Bearer ${token}`,
-            "Content-Type": "application/json",
-          },
-          body,
-        },
-      );
-      if (response.ok) {
-        return (await response.json()) as DriveFileMeta;
-      }
-    } catch {
-      // Fall through to search/create.
-    }
-  }
-
-  const folderFiles = await listFolderFiles(token, folderId);
-  const found = folderFiles.find((f) => f.name === fileName);
-  if (found) {
-    const response = await fetch(
-      `https://www.googleapis.com/upload/drive/v3/files/${found.id}?uploadType=media&fields=${fields}`,
-      {
-        method: "PATCH",
-        headers: {
-          Authorization: `Bearer ${token}`,
-          "Content-Type": "application/json",
-        },
-        body,
-      },
-    );
-    if (!response.ok) {
-      const err = await response.text().catch(() => "");
-      throw new Error(`Drive upload failed for ${fileName} (${response.status}): ${err}`);
-    }
-    return (await response.json()) as DriveFileMeta;
-  }
-
   const boundary = "budget_bestie_boundary";
   const metadata = JSON.stringify({
     name: fileName,
-    mimeType: "application/json",
+    mimeType,
     parents: [folderId],
   });
   const multipart = [
@@ -194,14 +193,14 @@ async function upsertJsonFile(
     "",
     metadata,
     `--${boundary}`,
-    "Content-Type: application/json",
+    `Content-Type: ${mimeType}`,
     "",
     body,
     `--${boundary}--`,
   ].join("\r\n");
 
   const response = await fetch(
-    `https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=${fields}`,
+    `https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=${FIELDS}`,
     {
       method: "POST",
       headers: {
@@ -218,12 +217,58 @@ async function upsertJsonFile(
   return (await response.json()) as DriveFileMeta;
 }
 
+async function upsertFile(
+  token: string,
+  folderId: string,
+  fileName: string,
+  body: string,
+  mimeType: string,
+): Promise<DriveFileMeta> {
+  let file = await findFileByName(token, fileName);
+
+  if (file) {
+    if (!file.parents?.includes(folderId)) {
+      await moveFileToFolder(token, file.id, folderId, file.parents);
+    }
+    return patchFileContent(token, file.id, body, mimeType);
+  }
+
+  return createFileInFolder(token, folderId, fileName, body, mimeType);
+}
+
+/** Upload any export (CSV, JSON) into the Budget Bestie folder. */
+export async function uploadExportToDrive(
+  fileName: string,
+  content: string,
+  mimeType: string,
+): Promise<{ folderUrl: string; fileUrl: string }> {
+  const token = await getToken(true);
+  const folderId = await findOrCreateFolder(token);
+  const meta = await upsertFile(token, folderId, fileName, content, mimeType);
+  const folderUrl = driveFolderUrl(folderId);
+  setStoredDriveUrl(folderUrl);
+  return {
+    folderUrl,
+    fileUrl: meta.webViewLink ?? `https://drive.google.com/file/d/${meta.id}/view`,
+  };
+}
+
 export async function loadFromDrive(interactive = false): Promise<DriveLoadResult | null> {
   const token = await getAccessToken({ interactive });
   if (!token) return null;
 
   const folderId = await findOrCreateFolder(token);
-  const files = await listFolderFiles(token, folderId);
+  let files = await listFolderFiles(token, folderId);
+
+  // Pull app files that may have been saved outside the folder earlier.
+  for (const name of [SHARED_FILE_NAME, LEGACY_FILE_NAME]) {
+    const orphan = await findFileByName(token, name);
+    if (orphan && !files.some((f) => f.id === orphan.id)) {
+      await moveFileToFolder(token, orphan.id, folderId, orphan.parents);
+    }
+  }
+  files = await listFolderFiles(token, folderId);
+
   const registry: DriveFileRegistry = {};
   for (const f of files) {
     registry[f.name] = { id: f.id, modifiedTime: f.modifiedTime };
@@ -248,6 +293,7 @@ export async function loadFromDrive(interactive = false): Promise<DriveLoadResul
 
   if (!sharedFile) {
     setDriveFileRegistry(registry);
+    setStoredDriveUrl(driveFolderUrl(folderId));
     return null;
   }
 
@@ -275,22 +321,26 @@ export async function loadFromDrive(interactive = false): Promise<DriveLoadResul
 }
 
 export async function saveToDrive(payload: PersistedData): Promise<DriveSaveResult> {
-  const token = await getToken();
+  const token = await getToken(true);
   const folderId = await findOrCreateFolder(token);
   const { shared, months } = splitPersistedData(payload);
-  const registry = { ...getDriveFileRegistry() };
+  const registry: DriveFileRegistry = {};
 
-  const sharedMeta = await upsertJsonFile(token, folderId, SHARED_FILE_NAME, shared, registry);
+  const sharedMeta = await upsertFile(
+    token,
+    folderId,
+    SHARED_FILE_NAME,
+    JSON.stringify(shared),
+    "application/json",
+  );
   registry[SHARED_FILE_NAME] = { id: sharedMeta.id, modifiedTime: sharedMeta.modifiedTime };
 
   const monthEntries = Object.entries(months);
-  await Promise.all(
-    monthEntries.map(async ([month, monthData]) => {
-      const name = monthFileName(month);
-      const meta = await upsertJsonFile(token, folderId, name, monthData, registry);
-      registry[name] = { id: meta.id, modifiedTime: meta.modifiedTime };
-    }),
-  );
+  for (const [month, monthData] of monthEntries) {
+    const name = monthFileName(month);
+    const meta = await upsertFile(token, folderId, name, JSON.stringify(monthData), "application/json");
+    registry[name] = { id: meta.id, modifiedTime: meta.modifiedTime };
+  }
 
   setDriveFileRegistry(registry);
   const folderUrl = driveFolderUrl(folderId);
@@ -301,6 +351,7 @@ export async function saveToDrive(payload: PersistedData): Promise<DriveSaveResu
     modifiedTime: sharedMeta.modifiedTime,
     webViewLink: folderUrl,
     fileCount: 1 + monthEntries.length,
+    folderName: DRIVE_FOLDER_NAME,
   };
 }
 
@@ -310,4 +361,8 @@ export function getKnownModifiedTime(): string | null {
 
 export function getDriveFolderUrl(): string | null {
   return getStoredDriveUrl();
+}
+
+export function isSignedInToDrive(): boolean {
+  return getStoredFolderId() !== null || getStoredSyncRevision() !== null;
 }

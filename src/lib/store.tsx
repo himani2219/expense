@@ -86,6 +86,7 @@ export function BudgetProvider({ children }: { children: ReactNode }) {
   const skipNextSave = useRef(true);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const knownModifiedTime = useRef<string | null>(null);
+  const syncErrorToastAt = useRef(0);
 
   const applyData = useCallback((data: PersistedData) => {
     setState(data.state);
@@ -113,7 +114,11 @@ export function BudgetProvider({ children }: { children: ReactNode }) {
       refreshSyncMeta();
       setSyncStatus(navigator.onLine ? "synced" : "offline");
       if (showToast) {
-        toast.success(`Synced ${result.fileCount} files to Google Drive ✨`);
+        toast.success(`Saved to "${result.folderName}" folder in Google Drive`, {
+          action: result.webViewLink
+            ? { label: "Open folder", onClick: () => window.open(result.webViewLink, "_blank") }
+            : undefined,
+        });
       }
     } catch (error) {
       const message = error instanceof Error ? error.message : "Unknown sync error";
@@ -121,7 +126,10 @@ export function BudgetProvider({ children }: { children: ReactNode }) {
       setLastSyncError(message);
       refreshSyncMeta();
       setSyncStatus("error");
-      if (showToast) toast.error(message);
+      if (showToast || Date.now() - syncErrorToastAt.current > 30_000) {
+        syncErrorToastAt.current = Date.now();
+        toast.error(`Google Drive sync failed: ${message}`);
+      }
     }
   }, [refreshSyncMeta]);
 

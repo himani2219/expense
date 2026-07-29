@@ -3,7 +3,8 @@ import { useMemo, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Download, Search, Trash2 } from "lucide-react";
 import { useBudget, formatMoney, monthKey, prettyMonth } from "@/lib/store";
-import { downloadMonthExpenses } from "@/lib/export-expenses";
+import { saveMonthExpenses } from "@/lib/export-expenses";
+import { isGoogleConfigured } from "@/lib/drive-auth";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
@@ -15,7 +16,7 @@ export const Route = createFileRoute("/expenses")({
 });
 
 function ExpensesPage() {
-  const { state, currentMonth, deleteExpense, restoreExpense } = useBudget();
+  const { state, currentMonth, googleConnected, signInWithGoogle, deleteExpense, restoreExpense } = useBudget();
   const [q, setQ] = useState("");
   const [cat, setCat] = useState<string>("all");
   const [month, setMonth] = useState<string>(currentMonth);
@@ -27,13 +28,41 @@ function ExpensesPage() {
     [state.expenses, downloadMonth],
   );
 
-  const handleDownload = (format: "csv" | "json") => {
+  const handleDownload = async (format: "csv" | "json", uploadToDrive = false) => {
     if (monthExpenseCount === 0) {
       toast.error(`No expenses in ${prettyMonth(downloadMonth)}`);
       return;
     }
-    downloadMonthExpenses(state.expenses, state.categories, downloadMonth, state.settings.currency, format);
-    toast.success(`Downloaded ${prettyMonth(downloadMonth)} expenses`);
+    if (uploadToDrive && !googleConnected) {
+      if (!isGoogleConfigured()) {
+        toast.error("Google Drive is not configured on this site");
+        return;
+      }
+      try {
+        await signInWithGoogle();
+      } catch {
+        return;
+      }
+    }
+    try {
+      const result = await saveMonthExpenses(
+        state.expenses,
+        state.categories,
+        downloadMonth,
+        state.settings.currency,
+        format,
+        { download: !uploadToDrive, uploadToDrive },
+      );
+      if (uploadToDrive && result.folderUrl) {
+        toast.success(`Saved to Budget Bestie folder in Drive`, {
+          action: { label: "Open", onClick: () => window.open(result.folderUrl, "_blank") },
+        });
+      } else {
+        toast.success(`Downloaded ${prettyMonth(downloadMonth)} expenses`);
+      }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not save to Drive");
+    }
   };
 
   const months = useMemo(() => Array.from(new Set(state.expenses.map((e) => monthKey(e.date)))).sort().reverse(), [state.expenses]);
@@ -73,13 +102,16 @@ function ExpensesPage() {
           <p className="text-muted-foreground mt-1">Every purchase, every impulse buy. No judgment.</p>
         </div>
         <div className="flex gap-2 flex-wrap">
-          <Button variant="outline" className="rounded-2xl" onClick={() => handleDownload("csv")}>
+          <Button variant="outline" className="rounded-2xl" onClick={() => void handleDownload("csv", false)}>
             <Download className="size-4 mr-1.5" />
-            CSV ({prettyMonth(downloadMonth)})
+            Download CSV
           </Button>
-          <Button variant="outline" className="rounded-2xl" onClick={() => handleDownload("json")}>
+          <Button variant="outline" className="rounded-2xl" onClick={() => void handleDownload("json", false)}>
+            Download JSON
+          </Button>
+          <Button className="rounded-2xl gradient-primary border-0" onClick={() => void handleDownload("csv", true)}>
             <Download className="size-4 mr-1.5" />
-            JSON
+            Save to Google Drive
           </Button>
         </div>
       </header>

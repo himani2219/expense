@@ -1,3 +1,4 @@
+import { uploadExportToDrive } from "./drive-sync";
 import type { Category, Expense } from "./types";
 import { monthKey, prettyMonth } from "./store";
 
@@ -79,6 +80,36 @@ export function downloadTextFile(content: string, filename: string, mimeType: st
   URL.revokeObjectURL(url);
 }
 
+export async function saveMonthExpenses(
+  expenses: Expense[],
+  categories: Category[],
+  month: string,
+  currency: string,
+  format: "csv" | "json",
+  options?: { download?: boolean; uploadToDrive?: boolean },
+): Promise<{ folderUrl?: string }> {
+  const data = buildMonthExpenseExport(expenses, categories, month, currency);
+  const slug = month;
+  const download = options?.download !== false;
+  const uploadToDrive = options?.uploadToDrive === true;
+
+  const content = format === "csv" ? monthExpenseToCsv(data) : monthExpenseToJson(data);
+  const filename = `expenses-${slug}.${format}`;
+  const mime = format === "csv" ? "text/csv" : "application/json";
+
+  if (download) {
+    downloadTextFile(content, `budget-bestie-${filename}`, mime);
+  }
+
+  if (uploadToDrive) {
+    const result = await uploadExportToDrive(filename, content, mime);
+    return { folderUrl: result.folderUrl };
+  }
+
+  return {};
+}
+
+/** @deprecated use saveMonthExpenses */
 export function downloadMonthExpenses(
   expenses: Expense[],
   categories: Category[],
@@ -86,11 +117,5 @@ export function downloadMonthExpenses(
   currency: string,
   format: "csv" | "json",
 ) {
-  const data = buildMonthExpenseExport(expenses, categories, month, currency);
-  const slug = month;
-  if (format === "csv") {
-    downloadTextFile(monthExpenseToCsv(data), `budget-bestie-expenses-${slug}.csv`, "text/csv;charset=utf-8");
-  } else {
-    downloadTextFile(monthExpenseToJson(data), `budget-bestie-expenses-${slug}.json`, "application/json");
-  }
+  void saveMonthExpenses(expenses, categories, month, currency, format, { download: true });
 }
