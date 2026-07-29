@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { Cloud, CloudOff, Loader2, RefreshCw } from "lucide-react";
+import { Cloud, CloudOff, ExternalLink, Loader2, RefreshCw, ShieldCheck } from "lucide-react";
 import { useBudget } from "@/lib/store";
+import { DRIVE_FOLDER_NAME, SHARED_FILE_NAME, monthFileName } from "@/lib/drive-sync";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Input } from "@/components/ui/input";
@@ -37,6 +38,9 @@ function SettingsPage() {
     signInWithGoogle,
     signOutGoogle,
     syncNow,
+    lastSyncAt,
+    lastSyncError,
+    driveFileUrl,
   } = useBudget();
 
   const syncLabel = {
@@ -44,10 +48,14 @@ function SettingsPage() {
     loading: "Loading…",
     syncing: "Syncing…",
     synced: "Synced to Google Drive",
-    offline: "Local only",
-    error: "Sync error",
+    offline: "Saved on this device only",
+    error: "Sync failed — see below",
     conflict: "Resolved conflict",
   }[syncStatus];
+
+  const lastSyncLabel = lastSyncAt
+    ? new Date(lastSyncAt).toLocaleString()
+    : null;
 
   const doExport = () => {
     const blob = new Blob([exportData()], { type: "application/json" });
@@ -121,16 +129,27 @@ function SettingsPage() {
 
       <section className="glass-card rounded-3xl p-5 space-y-4">
         <h2 className="font-bold">Google Drive sync</h2>
+
+        <div className="flex items-start gap-3 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-4 text-sm">
+          <ShieldCheck className="size-5 text-emerald-600 shrink-0 mt-0.5" />
+          <div>
+            <p className="font-medium">Your data is saved on this device</p>
+            <p className="text-muted-foreground mt-1">
+              Every change is stored in your browser immediately. Google Drive is an extra backup for syncing across devices — not the only copy.
+            </p>
+          </div>
+        </div>
+
         <p className="text-sm text-muted-foreground">
-          Sign in with Google to sync your budget across laptop and phone. No server or database needed.
+          Sign in with Google to back up and sync. Files live in folder <strong>{DRIVE_FOLDER_NAME}</strong>:
+          one <strong>{SHARED_FILE_NAME}</strong> for settings/goals, plus <strong>budget-YYYY-MM.json</strong> per month (e.g. {monthFileName("2026-03")}).
         </p>
 
         {!googleConfigured ? (
           <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm">
-            <p className="font-medium">Setup required</p>
+            <p className="font-medium">Google sign-in not configured on this site</p>
             <p className="text-muted-foreground mt-1">
-              Add <code className="text-xs bg-secondary px-1 py-0.5 rounded">VITE_GOOGLE_CLIENT_ID</code> to a{" "}
-              <code className="text-xs bg-secondary px-1 py-0.5 rounded">.env</code> file, then restart the dev server.
+              The site owner must add <code className="text-xs bg-secondary px-1 py-0.5 rounded">VITE_GOOGLE_CLIENT_ID</code> in Vercel environment variables. Until then, use <strong>Export data</strong> below as a backup.
             </p>
           </div>
         ) : (
@@ -146,6 +165,9 @@ function SettingsPage() {
               <div className="flex-1 min-w-0">
                 <p className="font-medium text-sm">{googleConnected ? "Connected" : "Not connected"}</p>
                 <p className="text-xs text-muted-foreground truncate">{syncLabel}</p>
+                {lastSyncLabel && (
+                  <p className="text-xs text-muted-foreground mt-0.5">Last synced: {lastSyncLabel}</p>
+                )}
               </div>
               {googleConnected && (
                 <Button variant="ghost" size="icon" className="rounded-xl shrink-0" onClick={() => void syncNow()} aria-label="Sync now">
@@ -153,6 +175,26 @@ function SettingsPage() {
                 </Button>
               )}
             </div>
+
+            {lastSyncError && (
+              <div className="rounded-2xl border border-destructive/30 bg-destructive/10 p-4 text-sm">
+                <p className="font-medium text-destructive">Sync error</p>
+                <p className="text-muted-foreground mt-1 break-words">{lastSyncError}</p>
+                <p className="text-muted-foreground mt-2">Try <strong>Sync now</strong> or sign out and sign in again. Your data is still safe on this device.</p>
+              </div>
+            )}
+
+            {driveFileUrl && googleConnected && (
+              <a
+                href={driveFileUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-2 text-sm font-medium text-primary hover:underline"
+              >
+                Open Budget Bestie folder in Google Drive
+                <ExternalLink className="size-3.5" />
+              </a>
+            )}
 
             <div className="flex gap-2 flex-wrap">
               {googleConnected ? (

@@ -1,8 +1,10 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { motion } from "framer-motion";
-import { ChevronLeft, ChevronRight, Plus, Trash2, Pencil } from "lucide-react";
+import { ChevronLeft, ChevronRight, Download, Plus, Trash2, Pencil } from "lucide-react";
 import { useBudget, formatMoney, prettyMonth, shiftMonth, monthKey } from "@/lib/store";
+import { downloadMonthExpenses } from "@/lib/export-expenses";
+import { toast } from "sonner";
 import { ProgressRing } from "@/components/ProgressRing";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
@@ -92,6 +94,22 @@ function Index() {
           <Stat label="Spent" value={formatMoney(totals.spent, state.settings.currency)} />
           <Stat label="Left" value={formatMoney(Math.max(0, totals.remaining), state.settings.currency)} accent />
         </div>
+        <Button
+          variant="outline"
+          className="rounded-2xl shrink-0 w-full sm:w-auto"
+          onClick={() => {
+            const count = state.expenses.filter((e) => monthKey(e.date) === currentMonth).length;
+            if (count === 0) {
+              toast.error(`No expenses in ${prettyMonth(currentMonth)}`);
+              return;
+            }
+            downloadMonthExpenses(state.expenses, state.categories, currentMonth, state.settings.currency, "csv");
+            toast.success(`Downloaded ${prettyMonth(currentMonth)} expenses`);
+          }}
+        >
+          <Download className="size-4 mr-1.5" />
+          Download month
+        </Button>
       </motion.section>
 
       {/* Category grid */}

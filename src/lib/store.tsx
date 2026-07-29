@@ -5,11 +5,15 @@ import { isGoogleConfigured, signInWithGoogle, signOutGoogle } from "./drive-aut
 import { getKnownModifiedTime, loadFromDrive, saveToDrive, type SyncStatus } from "./drive-sync";
 import {
   defaultState,
+  getLastSyncAt,
+  getLastSyncError,
+  getStoredDriveUrl,
   isGoogleConnected,
   loadFromLocalStorage,
   saveToLocalStorage,
   setGoogleConnected,
-  setStoredModifiedTime,
+  setLastSyncAt,
+  setLastSyncError,
   type PersistedData,
 } from "./persisted";
 import type { AppState, Category, Expense, Goal, Settings, Subscription, WishlistItem } from "./types";
@@ -32,6 +36,9 @@ interface Ctx {
   syncStatus: SyncStatus;
   googleConnected: boolean;
   googleConfigured: boolean;
+  lastSyncAt: string | null;
+  lastSyncError: string | null;
+  driveFileUrl: string | null;
   setCurrentMonth: (m: string) => void;
   signInWithGoogle: () => Promise<void>;
   signOutGoogle: () => void;
@@ -72,6 +79,9 @@ export function BudgetProvider({ children }: { children: ReactNode }) {
   const [hydrated, setHydrated] = useState(false);
   const [syncStatus, setSyncStatus] = useState<SyncStatus>("idle");
   const [googleConnected, setGoogleConnectedState] = useState(false);
+  const [lastSyncAt, setLastSyncAtState] = useState<string | null>(null);
+  const [lastSyncError, setLastSyncErrorState] = useState<string | null>(null);
+  const [driveFileUrl, setDriveFileUrlState] = useState<string | null>(null);
 
   const skipNextSave = useRef(true);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -86,37 +96,40 @@ export function BudgetProvider({ children }: { children: ReactNode }) {
     saveToLocalStorage(data);
   }, []);
 
+  const refreshSyncMeta = useCallback(() => {
+    setLastSyncAtState(getLastSyncAt());
+    setLastSyncErrorState(getLastSyncError());
+    setDriveFileUrlState(getStoredDriveUrl());
+  }, []);
+
   const pushToDrive = useCallback(async (data: PersistedData, showToast = false) => {
     if (!isGoogleConnected()) return;
     setSyncStatus("syncing");
     try {
-      const result = await saveToDrive(data, knownModifiedTime.current);
-      if (result.conflict) {
-        setSyncStatus("conflict");
-        const remote = await loadFromDrive(true);
-        if (remote) {
-          knownModifiedTime.current = remote.modifiedTime;
-          applyData(remote.data);
-          saveToLocalStorage(remote.data);
-          toast.info("Synced newer data from another device");
-        }
-        return;
-      }
+      const result = await saveToDrive(data);
       knownModifiedTime.current = result.modifiedTime;
-      setStoredModifiedTime(result.modifiedTime);
+      setLastSyncAt(new Date().toISOString());
+      setDriveFileUrlState(result.webViewLink);
+      refreshSyncMeta();
       setSyncStatus(navigator.onLine ? "synced" : "offline");
-      if (showToast) toast.success("Synced to Google Drive ✨");
+      if (showToast) {
+        toast.success(`Synced ${result.fileCount} files to Google Drive ✨`);
+      }
     } catch (error) {
+      const message = error instanceof Error ? error.message : "Unknown sync error";
       console.error("Drive sync failed:", error);
+      setLastSyncError(message);
+      refreshSyncMeta();
       setSyncStatus("error");
-      if (showToast) toast.error("Could not sync to Google Drive");
+      if (showToast) toast.error(message);
     }
-  }, [applyData]);
+  }, [refreshSyncMeta]);
 
   useEffect(() => {
     const local = loadFromLocalStorage();
     applyData(local);
     setGoogleConnectedState(isGoogleConnected());
+    refreshSyncMeta();
     setHydrated(true);
 
     if (!isGoogleConfigured() || !isGoogleConnected()) {
@@ -135,6 +148,8 @@ export function BudgetProvider({ children }: { children: ReactNode }) {
           knownModifiedTime.current = remote.modifiedTime;
           applyData(remote.data);
           saveToLocalStorage(remote.data);
+          setDriveFileUrlState(remote.webViewLink);
+          refreshSyncMeta();
           setSyncStatus("synced");
         } else {
           knownModifiedTime.current = getKnownModifiedTime();
@@ -149,7 +164,7 @@ export function BudgetProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, [applyData, pushToDrive]);
+  }, [applyData, pushToDrive, refreshSyncMeta]);
 
   useEffect(() => {
     if (!hydrated) return;
@@ -188,6 +203,9 @@ export function BudgetProvider({ children }: { children: ReactNode }) {
         knownModifiedTime.current = remote.modifiedTime;
         applyData(remote.data);
         saveToLocalStorage(remote.data);
+        setLastSyncAt(new Date().toISOString());
+        setDriveFileUrlState(remote.webViewLink);
+        refreshSyncMeta();
         setSyncStatus("synced");
         toast.success("Signed in — loaded from Google Drive 🌸");
       } else {
@@ -195,11 +213,14 @@ export function BudgetProvider({ children }: { children: ReactNode }) {
         await pushToDrive(local, true);
       }
     } catch (error) {
+      const message = error instanceof Error ? error.message : "Sign-in failed";
       console.error("Google sign-in failed:", error);
+      setLastSyncError(message);
+      refreshSyncMeta();
       setSyncStatus("error");
-      toast.error("Could not sign in with Google");
+      toast.error(message);
     }
-  }, [applyData, pushToDrive]);
+  }, [applyData, pushToDrive, refreshSyncMeta]);
 
   const handleSignOut = useCallback(() => {
     signOutGoogle();
@@ -207,8 +228,9 @@ export function BudgetProvider({ children }: { children: ReactNode }) {
     setGoogleConnectedState(false);
     knownModifiedTime.current = null;
     setSyncStatus("offline");
+    refreshSyncMeta();
     toast("Signed out — data stays on this device");
-  }, []);
+  }, [refreshSyncMeta]);
 
   const syncNow = useCallback(async () => {
     if (!isGoogleConnected()) {
@@ -223,16 +245,23 @@ export function BudgetProvider({ children }: { children: ReactNode }) {
         knownModifiedTime.current = remote.modifiedTime;
         applyData(remote.data);
         saveToLocalStorage(remote.data);
+        setLastSyncAt(new Date().toISOString());
+        setDriveFileUrlState(remote.webViewLink);
+        refreshSyncMeta();
+        setSyncStatus("synced");
         toast.info("Pulled latest from Google Drive");
       } else {
         await pushToDrive(local, true);
       }
     } catch (error) {
+      const message = error instanceof Error ? error.message : "Sync failed";
       console.error("Manual sync failed:", error);
+      setLastSyncError(message);
+      refreshSyncMeta();
       setSyncStatus("error");
-      toast.error("Sync failed");
+      toast.error(message);
     }
-  }, [applyData, handleSignIn, pushToDrive]);
+  }, [applyData, handleSignIn, pushToDrive, refreshSyncMeta]);
 
   const update = useCallback((mut: (s: AppState) => AppState) => {
     setState((prev) => mut(prev));
@@ -245,6 +274,9 @@ export function BudgetProvider({ children }: { children: ReactNode }) {
     syncStatus,
     googleConnected,
     googleConfigured: isGoogleConfigured(),
+    lastSyncAt,
+    lastSyncError,
+    driveFileUrl,
     setCurrentMonth,
     signInWithGoogle: handleSignIn,
     signOutGoogle: handleSignOut,
@@ -303,7 +335,7 @@ export function BudgetProvider({ children }: { children: ReactNode }) {
     expensesForMonth: (m) => state.expenses.filter((e) => monthKey(e.date) === m),
     spentByCategory: (categoryId, m) =>
       state.expenses.filter((e) => e.categoryId === categoryId && monthKey(e.date) === m).reduce((a, b) => a + b.amount, 0),
-  }), [state, hydrated, currentMonth, syncStatus, googleConnected, handleSignIn, handleSignOut, syncNow, update]);
+  }), [state, hydrated, currentMonth, syncStatus, googleConnected, lastSyncAt, lastSyncError, driveFileUrl, handleSignIn, handleSignOut, syncNow, update]);
 
   return <BudgetContext.Provider value={api}>{children}</BudgetContext.Provider>;
 }

@@ -1,8 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { Search, Trash2 } from "lucide-react";
+import { Download, Search, Trash2 } from "lucide-react";
 import { useBudget, formatMoney, monthKey, prettyMonth } from "@/lib/store";
+import { downloadMonthExpenses } from "@/lib/export-expenses";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
@@ -14,11 +15,26 @@ export const Route = createFileRoute("/expenses")({
 });
 
 function ExpensesPage() {
-  const { state, deleteExpense, restoreExpense } = useBudget();
+  const { state, currentMonth, deleteExpense, restoreExpense } = useBudget();
   const [q, setQ] = useState("");
   const [cat, setCat] = useState<string>("all");
-  const [month, setMonth] = useState<string>("all");
+  const [month, setMonth] = useState<string>(currentMonth);
   const [sort, setSort] = useState<"new" | "old" | "high" | "low">("new");
+
+  const downloadMonth = month === "all" ? currentMonth : month;
+  const monthExpenseCount = useMemo(
+    () => state.expenses.filter((e) => monthKey(e.date) === downloadMonth).length,
+    [state.expenses, downloadMonth],
+  );
+
+  const handleDownload = (format: "csv" | "json") => {
+    if (monthExpenseCount === 0) {
+      toast.error(`No expenses in ${prettyMonth(downloadMonth)}`);
+      return;
+    }
+    downloadMonthExpenses(state.expenses, state.categories, downloadMonth, state.settings.currency, format);
+    toast.success(`Downloaded ${prettyMonth(downloadMonth)} expenses`);
+  };
 
   const months = useMemo(() => Array.from(new Set(state.expenses.map((e) => monthKey(e.date)))).sort().reverse(), [state.expenses]);
   const catMap = useMemo(() => new Map(state.categories.map((c) => [c.id, c])), [state.categories]);
@@ -51,9 +67,21 @@ function ExpensesPage() {
 
   return (
     <div className="space-y-6">
-      <header>
-        <h1 className="text-3xl font-extrabold">Expense history 📜</h1>
-        <p className="text-muted-foreground mt-1">Every purchase, every impulse buy. No judgment.</p>
+      <header className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
+        <div>
+          <h1 className="text-3xl font-extrabold">Expense history 📜</h1>
+          <p className="text-muted-foreground mt-1">Every purchase, every impulse buy. No judgment.</p>
+        </div>
+        <div className="flex gap-2 flex-wrap">
+          <Button variant="outline" className="rounded-2xl" onClick={() => handleDownload("csv")}>
+            <Download className="size-4 mr-1.5" />
+            CSV ({prettyMonth(downloadMonth)})
+          </Button>
+          <Button variant="outline" className="rounded-2xl" onClick={() => handleDownload("json")}>
+            <Download className="size-4 mr-1.5" />
+            JSON
+          </Button>
+        </div>
       </header>
 
       <div className="glass-card rounded-3xl p-4 space-y-3">
