@@ -8,6 +8,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { ProgressRing } from "@/components/ProgressRing";
+import { EmojiPicker } from "@/components/EmojiPicker";
+import { GOAL_EMOJIS } from "@/lib/emojis";
 
 export const Route = createFileRoute("/goals")({
   head: () => ({ meta: [{ title: "Savings goals — Budget Bestie 🌸" }, { name: "description", content: "Track savings goals with milestones." }] }),
@@ -93,10 +95,8 @@ function GoalsPage() {
         <DialogContent className="rounded-3xl glass-card border-0 max-w-md">
           <DialogHeader><DialogTitle>New savings goal 🎯</DialogTitle></DialogHeader>
           <div className="space-y-3">
-            <div className="grid grid-cols-[80px_1fr] gap-3">
-              <div className="space-y-2"><Label>Emoji</Label><Input value={emoji} onChange={(e) => setEmoji(e.target.value)} maxLength={2} className="rounded-2xl h-12 text-center text-2xl" /></div>
-              <div className="space-y-2"><Label>Name</Label><Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Tokyo trip" className="rounded-2xl h-12" /></div>
-            </div>
+            <EmojiPicker value={emoji} onChange={setEmoji} options={GOAL_EMOJIS} />
+            <div className="space-y-2"><Label>Name</Label><Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Tokyo trip" className="rounded-2xl h-12" /></div>
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-2"><Label>Target</Label><Input inputMode="decimal" value={target} onChange={(e) => setTarget(e.target.value)} className="rounded-2xl h-12" /></div>
               <div className="space-y-2"><Label>Deadline</Label><Input type="date" value={deadline} onChange={(e) => setDeadline(e.target.value)} className="rounded-2xl h-12" /></div>

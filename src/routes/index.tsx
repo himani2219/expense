@@ -10,6 +10,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { lines, say } from "@/lib/humor";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
+import { EmojiPicker } from "@/components/EmojiPicker";
+import { CATEGORY_EMOJIS } from "@/lib/emojis";
 import type { Category } from "@/lib/types";
 
 export const Route = createFileRoute("/")({
@@ -100,7 +102,7 @@ function Index() {
                 Copy last month
               </Button>
             )}
-            <Button className="rounded-2xl gradient-primary text-primary-foreground border-0 hover:opacity-90" onClick={() => setCreating(true)}>
+            <Button className="rounded-2xl gradient-primary text-primary-foreground border-0" onClick={() => setCreating(true)}>
               <Plus className="size-4 mr-1" /> New
             </Button>
           </div>
@@ -215,15 +217,10 @@ function CategoryDialog({ open, editing, onClose, onSave }: { open: boolean; edi
           <DialogDescription>Give it a vibe and a monthly budget.</DialogDescription>
         </DialogHeader>
         <div className="space-y-4">
-          <div className="grid grid-cols-[80px_1fr] gap-3">
-            <div className="space-y-2">
-              <Label>Emoji</Label>
-              <Input value={emoji} onChange={(e) => setEmoji(e.target.value)} maxLength={2} className="rounded-2xl h-12 text-center text-2xl" />
-            </div>
-            <div className="space-y-2">
-              <Label>Name</Label>
-              <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Beauty" className="rounded-2xl h-12" />
-            </div>
+          <EmojiPicker value={emoji} onChange={setEmoji} options={CATEGORY_EMOJIS} />
+          <div className="space-y-2">
+            <Label>Name</Label>
+            <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Beauty" className="rounded-2xl h-12" />
           </div>
           <div className="space-y-2">
             <Label>Monthly budget</Label>

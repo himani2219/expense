@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { Cloud, CloudOff, Loader2, RefreshCw } from "lucide-react";
 import { useBudget } from "@/lib/store";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
@@ -14,7 +15,7 @@ export const Route = createFileRoute("/settings")({
 });
 
 const THEMES: { id: ThemeName; label: string; swatch: string[] }[] = [
-  { id: "sakura", label: "Sakura Pink 🌸", swatch: ["oklch(0.85 0.09 350)", "oklch(0.78 0.14 355)", "oklch(0.88 0.08 30)"] },
+  { id: "sakura", label: "Sakura Pink 🌸", swatch: ["oklch(0.9 0.09 355)", "oklch(0.84 0.11 320)", "oklch(0.88 0.08 30)"] },
   { id: "lavender", label: "Lavender Dream 💜", swatch: ["oklch(0.82 0.12 300)", "oklch(0.72 0.14 300)", "oklch(0.85 0.09 260)"] },
   { id: "matcha", label: "Matcha Café 🍵", swatch: ["oklch(0.82 0.1 140)", "oklch(0.72 0.12 145)", "oklch(0.85 0.08 80)"] },
   { id: "mocha", label: "Mocha Girl 🤎", swatch: ["oklch(0.7 0.08 45)", "oklch(0.55 0.09 30)", "oklch(0.85 0.06 30)"] },
@@ -22,7 +23,31 @@ const THEMES: { id: ThemeName; label: string; swatch: string[] }[] = [
 ];
 
 function SettingsPage() {
-  const { state, updateSettings, exportData, importData, resetMonth, resetAll, currentMonth } = useBudget();
+  const {
+    state,
+    updateSettings,
+    exportData,
+    importData,
+    resetMonth,
+    resetAll,
+    currentMonth,
+    syncStatus,
+    googleConnected,
+    googleConfigured,
+    signInWithGoogle,
+    signOutGoogle,
+    syncNow,
+  } = useBudget();
+
+  const syncLabel = {
+    idle: "Ready",
+    loading: "Loading…",
+    syncing: "Syncing…",
+    synced: "Synced to Google Drive",
+    offline: "Local only",
+    error: "Sync error",
+    conflict: "Resolved conflict",
+  }[syncStatus];
 
   const doExport = () => {
     const blob = new Blob([exportData()], { type: "application/json" });
@@ -92,6 +117,61 @@ function SettingsPage() {
             ))}
           </div>
         </div>
+      </section>
+
+      <section className="glass-card rounded-3xl p-5 space-y-4">
+        <h2 className="font-bold">Google Drive sync</h2>
+        <p className="text-sm text-muted-foreground">
+          Sign in with Google to sync your budget across laptop and phone. No server or database needed.
+        </p>
+
+        {!googleConfigured ? (
+          <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm">
+            <p className="font-medium">Setup required</p>
+            <p className="text-muted-foreground mt-1">
+              Add <code className="text-xs bg-secondary px-1 py-0.5 rounded">VITE_GOOGLE_CLIENT_ID</code> to a{" "}
+              <code className="text-xs bg-secondary px-1 py-0.5 rounded">.env</code> file, then restart the dev server.
+            </p>
+          </div>
+        ) : (
+          <>
+            <div className="flex items-center gap-3 rounded-2xl border border-border/40 p-3">
+              {syncStatus === "loading" || syncStatus === "syncing" ? (
+                <Loader2 className="size-5 animate-spin text-primary" />
+              ) : googleConnected ? (
+                <Cloud className="size-5 text-primary" />
+              ) : (
+                <CloudOff className="size-5 text-muted-foreground" />
+              )}
+              <div className="flex-1 min-w-0">
+                <p className="font-medium text-sm">{googleConnected ? "Connected" : "Not connected"}</p>
+                <p className="text-xs text-muted-foreground truncate">{syncLabel}</p>
+              </div>
+              {googleConnected && (
+                <Button variant="ghost" size="icon" className="rounded-xl shrink-0" onClick={() => void syncNow()} aria-label="Sync now">
+                  <RefreshCw className="size-4" />
+                </Button>
+              )}
+            </div>
+
+            <div className="flex gap-2 flex-wrap">
+              {googleConnected ? (
+                <Button variant="outline" className="rounded-2xl" onClick={signOutGoogle}>
+                  Sign out
+                </Button>
+              ) : (
+                <Button className="rounded-2xl gradient-primary border-0" onClick={() => void signInWithGoogle()}>
+                  Sign in with Google
+                </Button>
+              )}
+              {googleConnected && (
+                <Button variant="outline" className="rounded-2xl" onClick={() => void syncNow()}>
+                  Sync now
+                </Button>
+              )}
+            </div>
+          </>
+        )}
       </section>
 
       <section className="glass-card rounded-3xl p-5 space-y-3">

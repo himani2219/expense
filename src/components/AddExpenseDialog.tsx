@@ -82,7 +82,7 @@ export function AddExpenseDialog({ open, onOpenChange, presetCategoryId }: Props
               <Label>Note (optional)</Label>
               <Textarea placeholder="Zara sale 😭" value={note} onChange={(e) => setNote(e.target.value)} className="rounded-2xl min-h-[70px]" />
             </div>
-            <Button onClick={submit} className="w-full h-12 rounded-2xl gradient-primary text-primary-foreground text-base font-semibold border-0 hover:opacity-90">
+            <Button onClick={submit} className="w-full h-12 rounded-2xl gradient-primary text-primary-foreground text-base font-semibold border-0">
               Add expense
             </Button>
           </div>

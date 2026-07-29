@@ -10,6 +10,7 @@ import {
 import { useEffect, type ReactNode } from "react";
 
 import appCss from "../style.css?url";
+import "../style.css";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { BudgetProvider } from "@/lib/store";
 import { Toaster } from "@/components/ui/sonner";

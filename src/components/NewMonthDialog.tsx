@@ -21,7 +21,7 @@ export function NewMonthDialog({ open, onOpenChange }: { open: boolean; onOpenCh
         <div className="flex flex-col gap-2 mt-2">
           <Button
             disabled={!prevHas}
-            className="h-12 rounded-2xl gradient-primary text-primary-foreground border-0 hover:opacity-90"
+            className="h-12 rounded-2xl gradient-primary text-primary-foreground border-0"
             onClick={() => { copyCategoriesFrom(prev, m); onOpenChange(false); }}
           >
             Copy last month's budgets

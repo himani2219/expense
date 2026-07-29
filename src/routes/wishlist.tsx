@@ -7,6 +7,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+import { EmojiPicker } from "@/components/EmojiPicker";
+import { WISHLIST_EMOJIS } from "@/lib/emojis";
 
 export const Route = createFileRoute("/wishlist")({
   head: () => ({ meta: [{ title: "Wishlist — Budget Bestie 🌸" }, { name: "description", content: "Save up for the things you love." }] }),
@@ -89,10 +91,8 @@ function WishlistPage() {
         <DialogContent className="rounded-3xl glass-card border-0 max-w-md">
           <DialogHeader><DialogTitle>New wishlist item 💖</DialogTitle></DialogHeader>
           <div className="space-y-3">
-            <div className="grid grid-cols-[80px_1fr] gap-3">
-              <div className="space-y-2"><Label>Emoji</Label><Input value={emoji} onChange={(e) => setEmoji(e.target.value)} maxLength={2} className="rounded-2xl h-12 text-center text-2xl" /></div>
-              <div className="space-y-2"><Label>Name</Label><Input value={name} onChange={(e) => setName(e.target.value)} placeholder="AirPods Max" className="rounded-2xl h-12" /></div>
-            </div>
+            <EmojiPicker value={emoji} onChange={setEmoji} options={WISHLIST_EMOJIS} />
+            <div className="space-y-2"><Label>Name</Label><Input value={name} onChange={(e) => setName(e.target.value)} placeholder="AirPods Max" className="rounded-2xl h-12" /></div>
             <div className="space-y-2"><Label>Price</Label><Input inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} className="rounded-2xl h-12" /></div>
           </div>
           <DialogFooter>

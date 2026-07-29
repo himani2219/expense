@@ -1,0 +1,9 @@
+{
+  "css.lint.unknownAtRules": "ignore",
+  "css.validate": false,
+  "files.associations": {
+    "src/style.css": "tailwindcss"
+  },
+  "tailwindCSS.experimental.configFile": "src/style.css",
+  "typescript.tsdk": "node_modules/typescript/lib"
+}

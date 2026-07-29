@@ -10,6 +10,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { differenceInCalendarDays } from "date-fns";
 import type { Frequency } from "@/lib/types";
+import { EmojiPicker } from "@/components/EmojiPicker";
+import { SUBSCRIPTION_EMOJIS } from "@/lib/emojis";
 
 export const Route = createFileRoute("/subscriptions")({
   head: () => ({ meta: [{ title: "Subscriptions — Budget Bestie 🌸" }, { name: "description", content: "Track recurring subscriptions." }] }),
@@ -73,10 +75,8 @@ function SubsPage() {
         <DialogContent className="rounded-3xl glass-card border-0 max-w-md">
           <DialogHeader><DialogTitle>New subscription 🔔</DialogTitle></DialogHeader>
           <div className="space-y-3">
-            <div className="grid grid-cols-[80px_1fr] gap-3">
-              <div className="space-y-2"><Label>Emoji</Label><Input value={form.emoji} onChange={(e) => setForm({ ...form, emoji: e.target.value })} maxLength={2} className="rounded-2xl h-12 text-center text-2xl" /></div>
-              <div className="space-y-2"><Label>Name</Label><Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Spotify" className="rounded-2xl h-12" /></div>
-            </div>
+            <EmojiPicker value={form.emoji} onChange={(emoji) => setForm({ ...form, emoji })} options={SUBSCRIPTION_EMOJIS} />
+            <div className="space-y-2"><Label>Name</Label><Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Spotify" className="rounded-2xl h-12" /></div>
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-2"><Label>Amount</Label><Input inputMode="decimal" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} className="rounded-2xl h-12" /></div>
               <div className="space-y-2"><Label>Frequency</Label>

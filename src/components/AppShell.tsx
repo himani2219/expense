@@ -53,7 +53,7 @@ export function AppShell() {
 
       <Button
         size="icon"
-        className="fixed bottom-20 right-4 z-50 size-14 rounded-full shadow-glow gradient-primary text-primary-foreground border-0 hover:opacity-90"
+        className="fixed bottom-20 right-4 z-50 size-14 rounded-full shadow-glow gradient-primary text-primary-foreground border-0"
         onClick={() => setAddOpen(true)}
         aria-label="Add expense"
       >
