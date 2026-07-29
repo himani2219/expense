@@ -11,6 +11,7 @@ import { Label } from "@/components/ui/label";
 import { lines, say } from "@/lib/humor";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { EmojiPicker } from "@/components/EmojiPicker";
+import { CategorySpendDialog } from "@/components/CategorySpendDialog";
 import { CATEGORY_EMOJIS } from "@/lib/emojis";
 import type { Category } from "@/lib/types";
 
@@ -29,6 +30,7 @@ function Index() {
   const [editing, setEditing] = useState<Category | null>(null);
   const [creating, setCreating] = useState(false);
   const [confirmDel, setConfirmDel] = useState<Category | null>(null);
+  const [spendingCategory, setSpendingCategory] = useState<Category | null>(null);
 
   const cats = categoriesForMonth(currentMonth);
   const totals = useMemo(() => {
@@ -131,7 +133,17 @@ function Index() {
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ delay: i * 0.04 }}
                   whileHover={{ y: -3 }}
-                  className="glass-card rounded-3xl p-5 group relative"
+                  whileTap={{ scale: 0.98 }}
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => setSpendingCategory(c)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      setSpendingCategory(c);
+                    }
+                  }}
+                  className="glass-card rounded-3xl p-5 group relative cursor-pointer transition-shadow hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
                 >
                   <div className="flex items-start gap-4">
                     <ProgressRing progress={Math.min(1, pct)} size={72} stroke={7} color={over ? "var(--destructive)" : "var(--primary)"}>
@@ -140,9 +152,9 @@ function Index() {
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center justify-between gap-2">
                         <h3 className="font-bold truncate">{c.name}</h3>
-                        <div className="flex opacity-0 group-hover:opacity-100 transition-opacity">
-                          <Button variant="ghost" size="icon" className="size-7 rounded-lg" onClick={() => setEditing(c)}><Pencil className="size-3.5" /></Button>
-                          <Button variant="ghost" size="icon" className="size-7 rounded-lg text-destructive" onClick={() => setConfirmDel(c)}><Trash2 className="size-3.5" /></Button>
+                        <div className="flex opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
+                          <Button variant="ghost" size="icon" className="size-7 rounded-lg" onClick={(e) => { e.stopPropagation(); setEditing(c); }}><Pencil className="size-3.5" /></Button>
+                          <Button variant="ghost" size="icon" className="size-7 rounded-lg text-destructive" onClick={(e) => { e.stopPropagation(); setConfirmDel(c); }}><Trash2 className="size-3.5" /></Button>
                         </div>
                       </div>
                       <div className="text-xs text-muted-foreground mt-0.5">of {formatMoney(c.budget, state.settings.currency)}</div>
@@ -152,6 +164,9 @@ function Index() {
                           {over ? `${formatMoney(-remaining, state.settings.currency)} over` : `${formatMoney(remaining, state.settings.currency)} left`}
                         </div>
                       </div>
+                      <div className="text-[10px] text-primary/70 mt-2 font-medium sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
+                        Tap to log spend ✨
+                      </div>
                     </div>
                   </div>
                 </motion.div>
@@ -160,6 +175,13 @@ function Index() {
           </div>
         )}
       </section>
+
+      <CategorySpendDialog
+        category={spendingCategory}
+        spent={spendingCategory ? spentByCategory(spendingCategory.id, currentMonth) : 0}
+        open={!!spendingCategory}
+        onOpenChange={(open) => !open && setSpendingCategory(null)}
+      />
 
       <CategoryDialog
         open={creating || !!editing}
