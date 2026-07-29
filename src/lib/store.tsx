@@ -123,6 +123,9 @@ export function BudgetProvider({ children }: { children: ReactNode }) {
     try {
       const result = await saveToDrive(data);
       knownModifiedTime.current = result.modifiedTime;
+      skipNextSave.current = true;
+      applyData(result.data);
+      saveToLocalStorage(result.data);
       setLastSyncAt(new Date().toISOString());
       setDriveFileUrlState(result.webViewLink);
       refreshSyncMeta();
@@ -145,7 +148,7 @@ export function BudgetProvider({ children }: { children: ReactNode }) {
         toast.error(`Google Drive sync failed: ${message}`);
       }
     }
-  }, [refreshSyncMeta]);
+  }, [applyData, refreshSyncMeta]);
 
   useEffect(() => {
     const local = loadFromLocalStorage();
@@ -171,7 +174,7 @@ export function BudgetProvider({ children }: { children: ReactNode }) {
         if (outcome.status === "loaded") {
           const merged = applyRemote(local, outcome.data, outcome.modifiedTime, outcome.webViewLink);
           setSyncStatus("synced");
-          if (!isPersistedEmpty(merged) && !isPersistedEmpty(local)) {
+          if (!isPersistedEmpty(merged)) {
             await pushToDrive(merged);
           }
         } else if (outcome.status === "empty") {

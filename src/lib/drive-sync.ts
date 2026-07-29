@@ -4,8 +4,12 @@ import {
   LEGACY_FILE_NAME,
   SHARED_FILE_NAME,
   defaultSharedFileData,
+  isPersistedEmpty,
   mergeDriveData,
+  mergePersistedData,
+  mergeSharedSections,
   monthFileName,
+  normalizeSharedFileData,
   parseMonthFileName,
   splitPersistedData,
   type MonthFileData,
@@ -50,6 +54,7 @@ export type DriveSaveResult = {
   webViewLink: string;
   fileCount: number;
   folderName: string;
+  data: PersistedData;
 };
 
 export type SyncStatus = "idle" | "loading" | "syncing" | "synced" | "offline" | "error" | "conflict";
@@ -236,17 +241,34 @@ async function upsertFile(
   fileName: string,
   body: string,
   mimeType: string,
+  folderFiles?: DriveFileMeta[],
 ): Promise<DriveFileMeta> {
-  let file = await findFileByName(token, fileName);
+  const files = folderFiles ?? (await listFolderFiles(token, folderId));
+  let file = files.find((f) => f.name === fileName) ?? null;
+
+  if (!file) {
+    const orphan = await findFileByName(token, fileName);
+    if (orphan) {
+      if (!orphan.parents?.includes(folderId)) {
+        await moveFileToFolder(token, orphan.id, folderId, orphan.parents);
+      }
+      file = orphan;
+    }
+  }
 
   if (file) {
-    if (!file.parents?.includes(folderId)) {
-      await moveFileToFolder(token, file.id, folderId, file.parents);
-    }
     return patchFileContent(token, file.id, body, mimeType);
   }
 
   return createFileInFolder(token, folderId, fileName, body, mimeType);
+}
+
+async function loadLegacyBackup(token: string, files: DriveFileMeta[]): Promise<PersistedData | null> {
+  const inFolder = files.find((f) => f.name === LEGACY_FILE_NAME);
+  const legacyMeta = inFolder ?? (await findFileByName(token, LEGACY_FILE_NAME));
+  if (!legacyMeta) return null;
+  const parsed = await readFileJson<Partial<PersistedData>>(token, legacyMeta.id);
+  return normalizePersisted(parsed);
 }
 
 /** Upload any export (CSV, JSON) into the Budget Bestie folder. */
@@ -264,6 +286,53 @@ export async function uploadExportToDrive(
     folderUrl,
     fileUrl: meta.webViewLink ?? `https://drive.google.com/file/d/${meta.id}/view`,
   };
+}
+
+async function readPersistedFromFiles(
+  token: string,
+  files: DriveFileMeta[],
+): Promise<{ data: PersistedData; modifiedTime: string; monthFileCount: number } | null> {
+  const legacy = files.find((f) => f.name === LEGACY_FILE_NAME);
+  const sharedFile = files.find((f) => f.name === SHARED_FILE_NAME);
+  const monthFiles = await readMonthFiles(token, files);
+
+  if (!sharedFile && legacy) {
+    const data = await loadLegacyBackup(token, files);
+    if (!data) return null;
+    return { data, modifiedTime: legacy.modifiedTime, monthFileCount: monthFiles.length };
+  }
+
+  if (!sharedFile && monthFiles.length === 0) {
+    const legacyOnly = await loadLegacyBackup(token, files);
+    if (!legacyOnly) return null;
+    return { data: legacyOnly, modifiedTime: new Date().toISOString(), monthFileCount: 0 };
+  }
+
+  const shared = sharedFile
+    ? normalizeSharedFileData(
+        await readFileJson<Partial<SharedFileData>>(token, sharedFile.id),
+        monthFiles.map((m) => m.month).sort().at(-1),
+      )
+    : defaultSharedFileData(monthFiles.map((m) => m.month).sort().at(-1));
+
+  let data = mergeDriveData(shared, monthFiles);
+  const legacyData = await loadLegacyBackup(token, files);
+  if (legacyData) {
+    data = mergeSharedSections(data, legacyData);
+  }
+
+  const monthMetas = files.filter((f) => parseMonthFileName(f.name));
+  const latestMonthMeta = monthMetas.sort((a, b) => b.modifiedTime.localeCompare(a.modifiedTime))[0];
+  const modifiedTime = sharedFile?.modifiedTime ?? latestMonthMeta?.modifiedTime ?? new Date().toISOString();
+
+  return { data, modifiedTime, monthFileCount: monthFiles.length };
+}
+
+function mergeForSave(remote: PersistedData, local: PersistedData): PersistedData {
+  if (isPersistedEmpty(local)) return remote;
+  if (isPersistedEmpty(remote)) return local;
+  // Local (second arg) wins when the same item exists on both devices.
+  return mergePersistedData(remote, local);
 }
 
 async function readMonthFiles(token: string, files: DriveFileMeta[]): Promise<MonthFileData[]> {
@@ -285,7 +354,6 @@ export async function loadFromDrive(interactive = false): Promise<DriveLoadOutco
   const folderUrl = driveFolderUrl(folderId);
   let files = await listFolderFiles(token, folderId);
 
-  // Pull app files that may have been saved outside the folder earlier.
   for (const name of [SHARED_FILE_NAME, LEGACY_FILE_NAME]) {
     const orphan = await findFileByName(token, name);
     if (orphan && !files.some((f) => f.id === orphan.id)) {
@@ -299,56 +367,34 @@ export async function loadFromDrive(interactive = false): Promise<DriveLoadOutco
     registry[f.name] = { id: f.id, modifiedTime: f.modifiedTime };
   }
 
-  const legacy = files.find((f) => f.name === LEGACY_FILE_NAME);
-  const sharedFile = files.find((f) => f.name === SHARED_FILE_NAME);
-  const monthFiles = await readMonthFiles(token, files);
-
-  if (!sharedFile && legacy) {
-    const parsed = await readFileJson<Partial<PersistedData>>(token, legacy.id);
-    const data = normalizePersisted(parsed);
-    setDriveFileRegistry(registry);
-    setStoredSyncRevision(legacy.modifiedTime);
-    setStoredDriveUrl(folderUrl);
-    return {
-      status: "loaded",
-      data,
-      modifiedTime: legacy.modifiedTime,
-      webViewLink: folderUrl,
-      monthFileCount: 0,
-    };
-  }
-
-  if (!sharedFile && monthFiles.length === 0) {
+  const parsed = await readPersistedFromFiles(token, files);
+  if (!parsed) {
     setDriveFileRegistry(registry);
     setStoredDriveUrl(folderUrl);
     return { status: "empty", webViewLink: folderUrl };
   }
 
-  const shared = sharedFile
-    ? await readFileJson<SharedFileData>(token, sharedFile.id)
-    : defaultSharedFileData(monthFiles.map((m) => m.month).sort().at(-1));
-
-  const data = mergeDriveData(shared, monthFiles);
-  const monthMetas = files.filter((f) => parseMonthFileName(f.name));
-  const latestMonthMeta = monthMetas.sort((a, b) => b.modifiedTime.localeCompare(a.modifiedTime))[0];
-  const modifiedTime = sharedFile?.modifiedTime ?? latestMonthMeta?.modifiedTime ?? new Date().toISOString();
   setDriveFileRegistry(registry);
-  setStoredSyncRevision(modifiedTime);
+  setStoredSyncRevision(parsed.modifiedTime);
   setStoredDriveUrl(folderUrl);
 
   return {
     status: "loaded",
-    data,
-    modifiedTime,
+    data: parsed.data,
+    modifiedTime: parsed.modifiedTime,
     webViewLink: folderUrl,
-    monthFileCount: monthFiles.length,
+    monthFileCount: parsed.monthFileCount,
   };
 }
 
 export async function saveToDrive(payload: PersistedData): Promise<DriveSaveResult> {
   const token = await getToken(true);
   const folderId = await findOrCreateFolder(token);
-  const { shared, months } = splitPersistedData(payload);
+  const folderFiles = await listFolderFiles(token, folderId);
+
+  const remote = await readPersistedFromFiles(token, folderFiles);
+  const toSave = remote ? mergeForSave(remote.data, payload) : payload;
+  const { shared, months } = splitPersistedData(toSave);
   const registry: DriveFileRegistry = {};
 
   const sharedMeta = await upsertFile(
@@ -357,13 +403,24 @@ export async function saveToDrive(payload: PersistedData): Promise<DriveSaveResu
     SHARED_FILE_NAME,
     JSON.stringify(shared),
     "application/json",
+    folderFiles,
   );
   registry[SHARED_FILE_NAME] = { id: sharedMeta.id, modifiedTime: sharedMeta.modifiedTime };
+
+  const legacyMeta = await upsertFile(
+    token,
+    folderId,
+    LEGACY_FILE_NAME,
+    JSON.stringify(toSave),
+    "application/json",
+    folderFiles,
+  );
+  registry[LEGACY_FILE_NAME] = { id: legacyMeta.id, modifiedTime: legacyMeta.modifiedTime };
 
   const monthEntries = Object.entries(months);
   for (const [month, monthData] of monthEntries) {
     const name = monthFileName(month);
-    const meta = await upsertFile(token, folderId, name, JSON.stringify(monthData), "application/json");
+    const meta = await upsertFile(token, folderId, name, JSON.stringify(monthData), "application/json", folderFiles);
     registry[name] = { id: meta.id, modifiedTime: meta.modifiedTime };
   }
 
@@ -375,8 +432,9 @@ export async function saveToDrive(payload: PersistedData): Promise<DriveSaveResu
   return {
     modifiedTime: sharedMeta.modifiedTime,
     webViewLink: folderUrl,
-    fileCount: 1 + monthEntries.length,
+    fileCount: 2 + monthEntries.length,
     folderName: DRIVE_FOLDER_NAME,
+    data: toSave,
   };
 }
 

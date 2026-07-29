@@ -72,6 +72,7 @@ export function splitPersistedData(data: PersistedData): {
 }
 
 export function mergeDriveData(shared: SharedFileData, monthFiles: MonthFileData[]): PersistedData {
+  const normalized = normalizeSharedFileData(shared);
   const categories: Category[] = [];
   const expenses: Expense[] = [];
   for (const mf of monthFiles) {
@@ -79,15 +80,59 @@ export function mergeDriveData(shared: SharedFileData, monthFiles: MonthFileData
     expenses.push(...mf.expenses);
   }
   return {
-    currentMonth: shared.currentMonth,
+    currentMonth: normalized.currentMonth,
     state: {
       categories,
       expenses,
-      wishlist: shared.wishlist,
-      goals: shared.goals,
-      subscriptions: shared.subscriptions,
-      achievements: shared.achievements,
-      settings: shared.settings,
+      wishlist: normalized.wishlist,
+      goals: normalized.goals,
+      subscriptions: normalized.subscriptions,
+      achievements: normalized.achievements,
+      settings: normalized.settings,
+    },
+  };
+}
+
+export function normalizeSharedFileData(
+  shared: Partial<SharedFileData>,
+  fallbackMonth = monthKeyFromDate(new Date()),
+): SharedFileData {
+  return {
+    currentMonth: shared.currentMonth ?? fallbackMonth,
+    wishlist: shared.wishlist ?? [],
+    goals: shared.goals ?? [],
+    subscriptions: shared.subscriptions ?? [],
+    achievements: shared.achievements ?? [],
+    settings: {
+      humor: true,
+      theme: "sakura",
+      dark: false,
+      currency: "₹",
+      name: "",
+      seenMonths: [],
+      ...shared.settings,
+      seenMonths: shared.settings?.seenMonths ?? [],
+    },
+  };
+}
+
+/** Merge wishlist, goals, subscriptions, etc. without touching categories/expenses. */
+export function mergeSharedSections(into: PersistedData, from: PersistedData): PersistedData {
+  const a = into.state;
+  const b = from.state;
+  return {
+    currentMonth: into.currentMonth || from.currentMonth,
+    state: {
+      ...a,
+      wishlist: mergeById(a.wishlist, b.wishlist),
+      goals: mergeById(a.goals, b.goals),
+      subscriptions: mergeById(a.subscriptions, b.subscriptions),
+      achievements: [...new Set([...a.achievements, ...b.achievements])],
+      settings: {
+        ...b.settings,
+        ...a.settings,
+        seenMonths: [...new Set([...a.settings.seenMonths, ...b.settings.seenMonths])],
+      },
     },
   };
 }
