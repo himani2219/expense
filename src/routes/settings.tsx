@@ -38,6 +38,7 @@ function SettingsPage() {
     signInWithGoogle,
     signOutGoogle,
     syncNow,
+    pullFromDrive,
     lastSyncAt,
     lastSyncError,
     driveFileUrl,
@@ -244,6 +245,10 @@ function SettingsPage() {
               </a>
             )}
 
+            <p className="text-xs text-muted-foreground">
+              Sync merges data from all your devices — it won&apos;t wipe your laptop backup. On a new device, tap <strong>Download from Drive</strong> first.
+            </p>
+
             <div className="flex gap-2 flex-wrap">
               {googleConnected ? (
                 <Button variant="outline" className="rounded-2xl" onClick={signOutGoogle}>
@@ -255,9 +260,14 @@ function SettingsPage() {
                 </Button>
               )}
               {googleConnected && (
-                <Button variant="outline" className="rounded-2xl" onClick={() => void syncNow()}>
-                  Sync now
-                </Button>
+                <>
+                  <Button variant="outline" className="rounded-2xl" onClick={() => void pullFromDrive()}>
+                    Download from Drive
+                  </Button>
+                  <Button variant="outline" className="rounded-2xl" onClick={() => void syncNow()}>
+                    Sync now
+                  </Button>
+                </>
               )}
             </div>
           </>

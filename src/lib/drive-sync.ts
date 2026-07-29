@@ -3,6 +3,7 @@ import {
   DRIVE_FOLDER_NAME,
   LEGACY_FILE_NAME,
   SHARED_FILE_NAME,
+  defaultSharedFileData,
   mergeDriveData,
   monthFileName,
   parseMonthFileName,
@@ -26,11 +27,23 @@ import {
 export { DRIVE_FOLDER_NAME, SHARED_FILE_NAME, monthFileName } from "./drive-data";
 
 export type DriveLoadResult = {
+  status: "loaded";
   data: PersistedData;
   modifiedTime: string;
   webViewLink: string;
   monthFileCount: number;
 };
+
+export type DriveLoadEmpty = {
+  status: "empty";
+  webViewLink: string;
+};
+
+export type DriveLoadNoAuth = {
+  status: "no_auth";
+};
+
+export type DriveLoadOutcome = DriveLoadResult | DriveLoadEmpty | DriveLoadNoAuth;
 
 export type DriveSaveResult = {
   modifiedTime: string;
@@ -253,11 +266,23 @@ export async function uploadExportToDrive(
   };
 }
 
-export async function loadFromDrive(interactive = false): Promise<DriveLoadResult | null> {
+async function readMonthFiles(token: string, files: DriveFileMeta[]): Promise<MonthFileData[]> {
+  const monthFiles: MonthFileData[] = [];
+  for (const f of files) {
+    const month = parseMonthFileName(f.name);
+    if (!month) continue;
+    const monthData = await readFileJson<MonthFileData>(token, f.id);
+    monthFiles.push(monthData);
+  }
+  return monthFiles;
+}
+
+export async function loadFromDrive(interactive = false): Promise<DriveLoadOutcome> {
   const token = await getAccessToken({ interactive });
-  if (!token) return null;
+  if (!token) return { status: "no_auth" };
 
   const folderId = await findOrCreateFolder(token);
+  const folderUrl = driveFolderUrl(folderId);
   let files = await listFolderFiles(token, folderId);
 
   // Pull app files that may have been saved outside the folder earlier.
@@ -276,46 +301,46 @@ export async function loadFromDrive(interactive = false): Promise<DriveLoadResul
 
   const legacy = files.find((f) => f.name === LEGACY_FILE_NAME);
   const sharedFile = files.find((f) => f.name === SHARED_FILE_NAME);
+  const monthFiles = await readMonthFiles(token, files);
 
   if (!sharedFile && legacy) {
     const parsed = await readFileJson<Partial<PersistedData>>(token, legacy.id);
     const data = normalizePersisted(parsed);
     setDriveFileRegistry(registry);
     setStoredSyncRevision(legacy.modifiedTime);
-    setStoredDriveUrl(driveFolderUrl(folderId));
+    setStoredDriveUrl(folderUrl);
     return {
+      status: "loaded",
       data,
       modifiedTime: legacy.modifiedTime,
-      webViewLink: driveFolderUrl(folderId),
+      webViewLink: folderUrl,
       monthFileCount: 0,
     };
   }
 
-  if (!sharedFile) {
+  if (!sharedFile && monthFiles.length === 0) {
     setDriveFileRegistry(registry);
-    setStoredDriveUrl(driveFolderUrl(folderId));
-    return null;
+    setStoredDriveUrl(folderUrl);
+    return { status: "empty", webViewLink: folderUrl };
   }
 
-  const shared = await readFileJson<SharedFileData>(token, sharedFile.id);
-  const monthFiles: MonthFileData[] = [];
-
-  for (const f of files) {
-    const month = parseMonthFileName(f.name);
-    if (!month) continue;
-    const monthData = await readFileJson<MonthFileData>(token, f.id);
-    monthFiles.push(monthData);
-  }
+  const shared = sharedFile
+    ? await readFileJson<SharedFileData>(token, sharedFile.id)
+    : defaultSharedFileData(monthFiles.map((m) => m.month).sort().at(-1));
 
   const data = mergeDriveData(shared, monthFiles);
+  const monthMetas = files.filter((f) => parseMonthFileName(f.name));
+  const latestMonthMeta = monthMetas.sort((a, b) => b.modifiedTime.localeCompare(a.modifiedTime))[0];
+  const modifiedTime = sharedFile?.modifiedTime ?? latestMonthMeta?.modifiedTime ?? new Date().toISOString();
   setDriveFileRegistry(registry);
-  setStoredSyncRevision(sharedFile.modifiedTime);
-  setStoredDriveUrl(driveFolderUrl(folderId));
+  setStoredSyncRevision(modifiedTime);
+  setStoredDriveUrl(folderUrl);
 
   return {
+    status: "loaded",
     data,
-    modifiedTime: sharedFile.modifiedTime,
-    webViewLink: driveFolderUrl(folderId),
+    modifiedTime,
+    webViewLink: folderUrl,
     monthFileCount: monthFiles.length,
   };
 }

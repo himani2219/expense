@@ -51,9 +51,15 @@ function Index() {
     ? say(lines.underBudget, state.settings)
     : say(lines.overBudget, state.settings);
 
-  const isCurrentMonth = currentMonth === monthKey();
   const prevMonth = shiftMonth(currentMonth, -1);
-  const prevHasCats = state.categories.some((c) => c.createdMonth === prevMonth);
+  const prevCats = categoriesForMonth(prevMonth);
+  const prevHasCats = prevCats.length > 0;
+  const showCopyFromPrev = cats.length === 0 && prevHasCats;
+
+  const handleCopyFromPrev = () => {
+    copyCategoriesFrom(prevMonth, currentMonth);
+    toast.success(`Copied ${prevCats.length} categories from ${prettyMonth(prevMonth)}`);
+  };
 
   return (
     <div className="space-y-8">
@@ -76,6 +82,16 @@ function Index() {
             </Button>
           </div>
         </div>
+        {showCopyFromPrev && (
+          <div className="mt-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 rounded-2xl border border-primary/20 bg-primary/5 px-4 py-3">
+            <p className="text-sm text-muted-foreground">
+              No categories for {prettyMonth(currentMonth)} yet. Copy budgets from {prettyMonth(prevMonth)}?
+            </p>
+            <Button variant="outline" className="rounded-2xl shrink-0" onClick={handleCopyFromPrev}>
+              Copy last month
+            </Button>
+          </div>
+        )}
       </header>
 
       {/* Monthly summary */}
@@ -140,8 +156,8 @@ function Index() {
         <div className="flex items-center justify-between mb-4">
           <h2 className="text-xl font-bold">Categories</h2>
           <div className="flex gap-2">
-            {cats.length === 0 && !isCurrentMonth === false && prevHasCats && (
-              <Button variant="outline" className="rounded-2xl" onClick={() => copyCategoriesFrom(prevMonth, currentMonth)}>
+            {showCopyFromPrev && (
+              <Button variant="outline" className="rounded-2xl" onClick={handleCopyFromPrev}>
                 Copy last month
               </Button>
             )}
@@ -156,9 +172,15 @@ function Index() {
             <div className="text-6xl mb-3">🌸</div>
             <h3 className="text-lg font-semibold">No categories yet</h3>
             <p className="text-muted-foreground text-sm mt-1">Create your first vibe. Beauty, Food, Swimming — whatever your heart wants.</p>
-            <Button className="mt-5 rounded-2xl gradient-primary text-primary-foreground border-0" onClick={() => setCreating(true)}>
-              <Plus className="size-4 mr-1" /> Add category
-            </Button>
+            {showCopyFromPrev ? (
+              <Button className="mt-5 rounded-2xl gradient-primary text-primary-foreground border-0" onClick={handleCopyFromPrev}>
+                Copy from {prettyMonth(prevMonth)}
+              </Button>
+            ) : (
+              <Button className="mt-5 rounded-2xl gradient-primary text-primary-foreground border-0" onClick={() => setCreating(true)}>
+                <Plus className="size-4 mr-1" /> Add category
+              </Button>
+            )}
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">

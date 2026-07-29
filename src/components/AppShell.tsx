@@ -1,12 +1,10 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Link, Outlet, useRouterState } from "@tanstack/react-router";
 import { CalendarDays, Home, Menu, Plus, Receipt, Sparkles } from "lucide-react";
 
 import { AddExpenseDialog } from "@/components/AddExpenseDialog";
-import { NewMonthDialog } from "@/components/NewMonthDialog";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
-import { useBudget, monthKey } from "@/lib/store";
 import { cn } from "@/lib/utils";
 
 const MAIN_NAV = [
@@ -26,22 +24,8 @@ const MORE_NAV = [
 
 export function AppShell() {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
-  const { state, markMonthSeen } = useBudget();
   const [addOpen, setAddOpen] = useState(false);
-  const [newMonthOpen, setNewMonthOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
-
-  useEffect(() => {
-    const m = monthKey();
-    if (!state.settings.seenMonths.includes(m)) {
-      setNewMonthOpen(true);
-    }
-  }, [state.settings.seenMonths]);
-
-  const handleNewMonthClose = (open: boolean) => {
-    setNewMonthOpen(open);
-    if (!open) markMonthSeen(monthKey());
-  };
 
   const isMoreActive = MORE_NAV.some((item) => item.to === pathname);
 
@@ -114,7 +98,6 @@ export function AppShell() {
       </nav>
 
       <AddExpenseDialog open={addOpen} onOpenChange={setAddOpen} />
-      <NewMonthDialog open={newMonthOpen} onOpenChange={handleNewMonthClose} />
     </div>
   );
 }

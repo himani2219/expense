@@ -92,6 +92,77 @@ export function mergeDriveData(shared: SharedFileData, monthFiles: MonthFileData
   };
 }
 
+function mergeById<T extends { id: string }>(local: T[], remote: T[]): T[] {
+  const map = new Map<string, T>();
+  for (const item of local) map.set(item.id, item);
+  for (const item of remote) map.set(item.id, item);
+  return [...map.values()];
+}
+
+export function isPersistedEmpty(data: PersistedData): boolean {
+  const { state } = data;
+  return (
+    state.categories.length === 0 &&
+    state.expenses.length === 0 &&
+    state.wishlist.length === 0 &&
+    state.goals.length === 0 &&
+    state.subscriptions.length === 0
+  );
+}
+
+export function persistedItemCount(data: PersistedData): number {
+  const { state } = data;
+  return (
+    state.categories.length +
+    state.expenses.length +
+    state.wishlist.length +
+    state.goals.length +
+    state.subscriptions.length
+  );
+}
+
+/** Combine local + remote so nothing is lost across devices. Remote wins on same id. */
+export function mergePersistedData(local: PersistedData, remote: PersistedData): PersistedData {
+  const l = local.state;
+  const r = remote.state;
+  const remoteIsNewer = persistedItemCount(remote) >= persistedItemCount(local);
+
+  return {
+    currentMonth: remoteIsNewer ? remote.currentMonth : local.currentMonth,
+    state: {
+      categories: mergeById(l.categories, r.categories),
+      expenses: mergeById(l.expenses, r.expenses),
+      wishlist: mergeById(l.wishlist, r.wishlist),
+      goals: mergeById(l.goals, r.goals),
+      subscriptions: mergeById(l.subscriptions, r.subscriptions),
+      achievements: [...new Set([...l.achievements, ...r.achievements])],
+      settings: {
+        ...l.settings,
+        ...r.settings,
+        seenMonths: [...new Set([...l.settings.seenMonths, ...r.settings.seenMonths])],
+      },
+    },
+  };
+}
+
+export function defaultSharedFileData(currentMonth = monthKeyFromDate(new Date())): SharedFileData {
+  return {
+    currentMonth,
+    wishlist: [],
+    goals: [],
+    subscriptions: [],
+    achievements: [],
+    settings: {
+      humor: true,
+      theme: "sakura",
+      dark: false,
+      currency: "₹",
+      name: "",
+      seenMonths: [],
+    },
+  };
+}
+
 export function legacyToPersisted(parsed: Partial<PersistedData> & Partial<AppState>): PersistedData {
   const state = parsed.state ?? parsed;
   return {
