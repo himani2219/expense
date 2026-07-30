@@ -2,6 +2,7 @@ import type { PersistedData } from "./persisted";
 import type { AppState, Category, Expense, Settings } from "./types";
 
 export const SHARED_FILE_NAME = "budget-shared.json";
+export const EXTRAS_FILE_NAME = "budget-extras.json";
 export const LEGACY_FILE_NAME = "budget-bestie.json";
 export const DRIVE_FOLDER_NAME = "Budget Bestie";
 
@@ -19,6 +20,42 @@ export type SharedFileData = {
   achievements: AppState["achievements"];
   settings: Settings;
 };
+
+/** Wishlist, goals, subscriptions — stored in their own Drive file (like monthly category files). */
+export type ExtrasFileData = {
+  wishlist: AppState["wishlist"];
+  goals: AppState["goals"];
+  subscriptions: AppState["subscriptions"];
+  achievements: AppState["achievements"];
+};
+
+export function extrasFromState(state: AppState): ExtrasFileData {
+  return {
+    wishlist: state.wishlist,
+    goals: state.goals,
+    subscriptions: state.subscriptions,
+    achievements: state.achievements,
+  };
+}
+
+export function applyExtrasToState(state: AppState, extras: Partial<ExtrasFileData>): AppState {
+  return {
+    ...state,
+    wishlist: extras.wishlist ?? state.wishlist,
+    goals: extras.goals ?? state.goals,
+    subscriptions: extras.subscriptions ?? state.subscriptions,
+    achievements: extras.achievements ?? state.achievements,
+  };
+}
+
+export function mergeExtras(a: ExtrasFileData, b: ExtrasFileData): ExtrasFileData {
+  return {
+    wishlist: mergeById(a.wishlist, b.wishlist),
+    goals: mergeById(a.goals, b.goals),
+    subscriptions: mergeById(a.subscriptions, b.subscriptions),
+    achievements: [...new Set([...a.achievements, ...b.achievements])],
+  };
+}
 
 export function monthFileName(month: string): string {
   return `budget-${month}.json`;
@@ -166,7 +203,7 @@ export function persistedItemCount(data: PersistedData): number {
   );
 }
 
-/** Combine local + remote so nothing is lost across devices. Remote wins on same id. */
+/** Combine local + remote. Second argument wins on same id. */
 export function mergePersistedData(local: PersistedData, remote: PersistedData): PersistedData {
   const l = local.state;
   const r = remote.state;
@@ -188,6 +225,26 @@ export function mergePersistedData(local: PersistedData, remote: PersistedData):
       },
     },
   };
+}
+
+/** Keep everything from both sides; prefer this device's data on conflicts. */
+export function mergePersistedPreferLocal(local: PersistedData, remote: PersistedData): PersistedData {
+  if (isPersistedEmpty(local)) return remote;
+  if (isPersistedEmpty(remote)) return local;
+  return mergePersistedData(remote, local);
+}
+
+/** Keep everything from both sides; prefer cloud data on conflicts. */
+export function mergePersistedPreferRemote(local: PersistedData, remote: PersistedData): PersistedData {
+  if (isPersistedEmpty(local)) return remote;
+  if (isPersistedEmpty(remote)) return local;
+  return mergePersistedData(local, remote);
+}
+
+/** Union merge; never drop items that exist on this device. */
+export function mergePersistedKeepLocal(local: PersistedData, remote: PersistedData): PersistedData {
+  const merged = mergePersistedPreferLocal(local, remote);
+  return mergeSharedSections(merged, local);
 }
 
 export function defaultSharedFileData(currentMonth = monthKeyFromDate(new Date())): SharedFileData {

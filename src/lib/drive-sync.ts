@@ -1,9 +1,12 @@
 import { getAccessToken } from "./drive-auth";
 import {
   DRIVE_FOLDER_NAME,
+  EXTRAS_FILE_NAME,
   LEGACY_FILE_NAME,
   SHARED_FILE_NAME,
+  applyExtrasToState,
   defaultSharedFileData,
+  extrasFromState,
   isPersistedEmpty,
   mergeDriveData,
   mergePersistedData,
@@ -12,6 +15,7 @@ import {
   normalizeSharedFileData,
   parseMonthFileName,
   splitPersistedData,
+  type ExtrasFileData,
   type MonthFileData,
   type SharedFileData,
 } from "./drive-data";
@@ -288,24 +292,38 @@ export async function uploadExportToDrive(
   };
 }
 
+async function readExtrasFile(token: string, files: DriveFileMeta[]): Promise<ExtrasFileData | null> {
+  const inFolder = files.find((f) => f.name === EXTRAS_FILE_NAME);
+  const meta = inFolder ?? (await findFileByName(token, EXTRAS_FILE_NAME));
+  if (!meta) return null;
+  const parsed = await readFileJson<Partial<ExtrasFileData>>(token, meta.id);
+  return {
+    wishlist: parsed.wishlist ?? [],
+    goals: parsed.goals ?? [],
+    subscriptions: parsed.subscriptions ?? [],
+    achievements: parsed.achievements ?? [],
+  };
+}
+
 async function readPersistedFromFiles(
   token: string,
   files: DriveFileMeta[],
 ): Promise<{ data: PersistedData; modifiedTime: string; monthFileCount: number } | null> {
   const legacy = files.find((f) => f.name === LEGACY_FILE_NAME);
   const sharedFile = files.find((f) => f.name === SHARED_FILE_NAME);
+  const extrasFile = files.find((f) => f.name === EXTRAS_FILE_NAME);
   const monthFiles = await readMonthFiles(token, files);
+  const legacyData = await loadLegacyBackup(token, files);
+  const extrasData = await readExtrasFile(token, files);
 
-  if (!sharedFile && legacy) {
-    const data = await loadLegacyBackup(token, files);
-    if (!data) return null;
-    return { data, modifiedTime: legacy.modifiedTime, monthFileCount: monthFiles.length };
+  if (!sharedFile && legacy && monthFiles.length === 0) {
+    if (!legacyData) return null;
+    return { data: legacyData, modifiedTime: legacy.modifiedTime, monthFileCount: 0 };
   }
 
-  if (!sharedFile && monthFiles.length === 0) {
-    const legacyOnly = await loadLegacyBackup(token, files);
-    if (!legacyOnly) return null;
-    return { data: legacyOnly, modifiedTime: new Date().toISOString(), monthFileCount: 0 };
+  if (!sharedFile && monthFiles.length === 0 && !extrasData) {
+    if (!legacyData) return null;
+    return { data: legacyData, modifiedTime: new Date().toISOString(), monthFileCount: 0 };
   }
 
   const shared = sharedFile
@@ -316,14 +334,26 @@ async function readPersistedFromFiles(
     : defaultSharedFileData(monthFiles.map((m) => m.month).sort().at(-1));
 
   let data = mergeDriveData(shared, monthFiles);
-  const legacyData = await loadLegacyBackup(token, files);
+
+  if (extrasData) {
+    data = {
+      ...data,
+      state: applyExtrasToState(data.state, extrasData),
+    };
+  }
+
   if (legacyData) {
     data = mergeSharedSections(data, legacyData);
   }
 
   const monthMetas = files.filter((f) => parseMonthFileName(f.name));
   const latestMonthMeta = monthMetas.sort((a, b) => b.modifiedTime.localeCompare(a.modifiedTime))[0];
-  const modifiedTime = sharedFile?.modifiedTime ?? latestMonthMeta?.modifiedTime ?? new Date().toISOString();
+  const modifiedTime =
+    extrasFile?.modifiedTime ??
+    sharedFile?.modifiedTime ??
+    legacy?.modifiedTime ??
+    latestMonthMeta?.modifiedTime ??
+    new Date().toISOString();
 
   return { data, modifiedTime, monthFileCount: monthFiles.length };
 }
@@ -354,7 +384,7 @@ export async function loadFromDrive(interactive = false): Promise<DriveLoadOutco
   const folderUrl = driveFolderUrl(folderId);
   let files = await listFolderFiles(token, folderId);
 
-  for (const name of [SHARED_FILE_NAME, LEGACY_FILE_NAME]) {
+  for (const name of [SHARED_FILE_NAME, EXTRAS_FILE_NAME, LEGACY_FILE_NAME]) {
     const orphan = await findFileByName(token, name);
     if (orphan && !files.some((f) => f.id === orphan.id)) {
       await moveFileToFolder(token, orphan.id, folderId, orphan.parents);
@@ -417,6 +447,16 @@ export async function saveToDrive(payload: PersistedData): Promise<DriveSaveResu
   );
   registry[LEGACY_FILE_NAME] = { id: legacyMeta.id, modifiedTime: legacyMeta.modifiedTime };
 
+  const extrasMeta = await upsertFile(
+    token,
+    folderId,
+    EXTRAS_FILE_NAME,
+    JSON.stringify(extrasFromState(toSave.state)),
+    "application/json",
+    folderFiles,
+  );
+  registry[EXTRAS_FILE_NAME] = { id: extrasMeta.id, modifiedTime: extrasMeta.modifiedTime };
+
   const monthEntries = Object.entries(months);
   for (const [month, monthData] of monthEntries) {
     const name = monthFileName(month);
@@ -432,7 +472,7 @@ export async function saveToDrive(payload: PersistedData): Promise<DriveSaveResu
   return {
     modifiedTime: sharedMeta.modifiedTime,
     webViewLink: folderUrl,
-    fileCount: 2 + monthEntries.length,
+    fileCount: 3 + monthEntries.length,
     folderName: DRIVE_FOLDER_NAME,
     data: toSave,
   };

@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { toast } from "sonner";
 
 import { isGoogleConfigured, signInWithGoogle, signOutGoogle } from "./drive-auth";
-import { isPersistedEmpty, mergePersistedData } from "./drive-data";
+import { isPersistedEmpty, mergePersistedKeepLocal, mergePersistedPreferRemote } from "./drive-data";
 import { getKnownModifiedTime, loadFromDrive, saveToDrive, type SyncStatus } from "./drive-sync";
 import {
   defaultState,
@@ -23,6 +23,13 @@ const SAVE_DEBOUNCE_MS = 400;
 
 function uid() {
   return Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+}
+
+function readLocalSnapshot(): PersistedData {
+  if (typeof window === "undefined") {
+    return { state: defaultState, currentMonth: monthKey() };
+  }
+  return loadFromLocalStorage();
 }
 
 export function monthKey(d: Date | string = new Date()): string {
@@ -76,8 +83,9 @@ interface Ctx {
 const BudgetContext = createContext<Ctx | null>(null);
 
 export function BudgetProvider({ children }: { children: ReactNode }) {
-  const [state, setState] = useState<AppState>(defaultState);
-  const [currentMonth, setCurrentMonth] = useState<string>(() => monthKey());
+  const initial = useMemo(() => readLocalSnapshot(), []);
+  const [state, setState] = useState<AppState>(initial.state);
+  const [currentMonth, setCurrentMonthState] = useState<string>(initial.currentMonth);
   const [hydrated, setHydrated] = useState(false);
   const [syncStatus, setSyncStatus] = useState<SyncStatus>("idle");
   const [googleConnected, setGoogleConnectedState] = useState(false);
@@ -85,20 +93,24 @@ export function BudgetProvider({ children }: { children: ReactNode }) {
   const [lastSyncError, setLastSyncErrorState] = useState<string | null>(null);
   const [driveFileUrl, setDriveFileUrlState] = useState<string | null>(null);
 
-  const skipNextSave = useRef(true);
+  const skipNextDriveSave = useRef(true);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const knownModifiedTime = useRef<string | null>(null);
   const syncErrorToastAt = useRef(0);
   const driveBootstrapComplete = useRef(false);
+  const currentMonthRef = useRef(currentMonth);
+  currentMonthRef.current = currentMonth;
+
+  const persistSnapshot = useCallback((nextState: AppState, month = currentMonthRef.current) => {
+    saveToLocalStorage({ state: nextState, currentMonth: month });
+  }, []);
 
   const applyData = useCallback((data: PersistedData) => {
     setState(data.state);
-    setCurrentMonth(data.currentMonth);
-  }, []);
-
-  const persistLocally = useCallback((data: PersistedData) => {
-    saveToLocalStorage(data);
-  }, []);
+    setCurrentMonthState(data.currentMonth);
+    currentMonthRef.current = data.currentMonth;
+    persistSnapshot(data.state, data.currentMonth);
+  }, [persistSnapshot]);
 
   const refreshSyncMeta = useCallback(() => {
     setLastSyncAtState(getLastSyncAt());
@@ -106,11 +118,18 @@ export function BudgetProvider({ children }: { children: ReactNode }) {
     setDriveFileUrlState(getStoredDriveUrl());
   }, []);
 
-  const applyRemote = useCallback((local: PersistedData, remote: PersistedData, modifiedTime: string, webViewLink: string) => {
-    const merged = isPersistedEmpty(local) ? remote : isPersistedEmpty(remote) ? local : mergePersistedData(local, remote);
+  const applyRemote = useCallback((
+    remote: PersistedData,
+    modifiedTime: string,
+    webViewLink: string,
+    prefer: "local" | "remote" = "local",
+  ) => {
+    const local = readLocalSnapshot();
+    const merged = prefer === "remote"
+      ? mergePersistedPreferRemote(local, remote)
+      : mergePersistedKeepLocal(local, remote);
     knownModifiedTime.current = modifiedTime;
     applyData(merged);
-    saveToLocalStorage(merged);
     setDriveFileUrlState(webViewLink);
     setLastSyncAt(new Date().toISOString());
     refreshSyncMeta();
@@ -123,9 +142,9 @@ export function BudgetProvider({ children }: { children: ReactNode }) {
     try {
       const result = await saveToDrive(data);
       knownModifiedTime.current = result.modifiedTime;
-      skipNextSave.current = true;
-      applyData(result.data);
-      saveToLocalStorage(result.data);
+      const final = mergePersistedKeepLocal(data, result.data);
+      skipNextDriveSave.current = true;
+      applyData(final);
       setLastSyncAt(new Date().toISOString());
       setDriveFileUrlState(result.webViewLink);
       refreshSyncMeta();
@@ -150,16 +169,23 @@ export function BudgetProvider({ children }: { children: ReactNode }) {
     }
   }, [applyData, refreshSyncMeta]);
 
+  const setCurrentMonth = useCallback((m: string) => {
+    currentMonthRef.current = m;
+    setCurrentMonthState(m);
+    setState((prev) => {
+      persistSnapshot(prev, m);
+      return prev;
+    });
+  }, [persistSnapshot]);
+
   useEffect(() => {
-    const local = loadFromLocalStorage();
-    applyData(local);
     setGoogleConnectedState(isGoogleConnected());
     refreshSyncMeta();
     setHydrated(true);
 
     if (!isGoogleConfigured() || !isGoogleConnected()) {
       driveBootstrapComplete.current = true;
-      setSyncStatus(navigator.onLine ? "offline" : "offline");
+      setSyncStatus("offline");
       return;
     }
 
@@ -172,13 +198,11 @@ export function BudgetProvider({ children }: { children: ReactNode }) {
         if (cancelled) return;
 
         if (outcome.status === "loaded") {
-          const merged = applyRemote(local, outcome.data, outcome.modifiedTime, outcome.webViewLink);
+          applyRemote(outcome.data, outcome.modifiedTime, outcome.webViewLink, "local");
           setSyncStatus("synced");
-          if (!isPersistedEmpty(merged)) {
-            await pushToDrive(merged);
-          }
         } else if (outcome.status === "empty") {
           knownModifiedTime.current = getKnownModifiedTime();
+          const local = readLocalSnapshot();
           if (!isPersistedEmpty(local)) {
             await pushToDrive(local);
           } else {
@@ -199,26 +223,26 @@ export function BudgetProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, [applyData, applyRemote, pushToDrive, refreshSyncMeta]);
+  }, [applyRemote, pushToDrive, refreshSyncMeta]);
 
   useEffect(() => {
     if (!hydrated) return;
-    if (skipNextSave.current) {
-      skipNextSave.current = false;
+    persistSnapshot(state, currentMonth);
+
+    if (skipNextDriveSave.current) {
+      skipNextDriveSave.current = false;
       return;
     }
     if (!driveBootstrapComplete.current) return;
-
-    const data = { state, currentMonth };
-    persistLocally(data);
     if (!isGoogleConnected()) return;
 
+    const data = { state, currentMonth };
     clearTimeout(saveTimer.current);
     saveTimer.current = setTimeout(() => {
       void pushToDrive(data);
     }, SAVE_DEBOUNCE_MS);
     return () => clearTimeout(saveTimer.current);
-  }, [state, currentMonth, hydrated, persistLocally, pushToDrive]);
+  }, [state, currentMonth, hydrated, persistSnapshot, pushToDrive]);
 
   useEffect(() => {
     if (typeof document === "undefined") return;
@@ -234,11 +258,10 @@ export function BudgetProvider({ children }: { children: ReactNode }) {
       setGoogleConnected(true);
       setGoogleConnectedState(true);
 
-      const local = loadFromLocalStorage();
       const outcome = await loadFromDrive(true);
 
       if (outcome.status === "loaded") {
-        const merged = applyRemote(local, outcome.data, outcome.modifiedTime, outcome.webViewLink);
+        const merged = applyRemote(outcome.data, outcome.modifiedTime, outcome.webViewLink, "local");
         setSyncStatus("synced");
         driveBootstrapComplete.current = true;
         toast.success(`Loaded from Google Drive (${outcome.monthFileCount} month file${outcome.monthFileCount === 1 ? "" : "s"}) 🌸`);
@@ -247,6 +270,7 @@ export function BudgetProvider({ children }: { children: ReactNode }) {
         }
       } else if (outcome.status === "empty") {
         driveBootstrapComplete.current = true;
+        const local = readLocalSnapshot();
         if (!isPersistedEmpty(local)) {
           await pushToDrive(local, true);
         } else {
@@ -286,10 +310,9 @@ export function BudgetProvider({ children }: { children: ReactNode }) {
     }
     setSyncStatus("loading");
     try {
-      const local = loadFromLocalStorage();
       const outcome = await loadFromDrive(true);
       if (outcome.status === "loaded") {
-        applyRemote(local, outcome.data, outcome.modifiedTime, outcome.webViewLink);
+        applyRemote(outcome.data, outcome.modifiedTime, outcome.webViewLink, "remote");
         setSyncStatus("synced");
         toast.success("Downloaded latest from Google Drive");
       } else if (outcome.status === "empty") {
@@ -315,11 +338,10 @@ export function BudgetProvider({ children }: { children: ReactNode }) {
     }
     setSyncStatus("loading");
     try {
-      const local = loadFromLocalStorage();
       const outcome = await loadFromDrive(true);
 
       if (outcome.status === "loaded") {
-        const merged = applyRemote(local, outcome.data, outcome.modifiedTime, outcome.webViewLink);
+        const merged = applyRemote(outcome.data, outcome.modifiedTime, outcome.webViewLink, "local");
         if (!isPersistedEmpty(merged)) {
           await pushToDrive(merged, true);
         } else {
@@ -327,6 +349,7 @@ export function BudgetProvider({ children }: { children: ReactNode }) {
           toast.info("Nothing to sync yet");
         }
       } else if (outcome.status === "empty") {
+        const local = readLocalSnapshot();
         if (!isPersistedEmpty(local)) {
           await pushToDrive(local, true);
         } else {
@@ -348,8 +371,12 @@ export function BudgetProvider({ children }: { children: ReactNode }) {
   }, [applyRemote, handleSignIn, pushToDrive, refreshSyncMeta]);
 
   const update = useCallback((mut: (s: AppState) => AppState) => {
-    setState((prev) => mut(prev));
-  }, []);
+    setState((prev) => {
+      const next = mut(prev);
+      persistSnapshot(next, currentMonthRef.current);
+      return next;
+    });
+  }, [persistSnapshot]);
 
   const api: Ctx = useMemo(() => ({
     state,
@@ -399,9 +426,14 @@ export function BudgetProvider({ children }: { children: ReactNode }) {
       try {
         const parsed = JSON.parse(json) as Partial<PersistedData> & Partial<AppState>;
         const importedState = parsed.state ?? parsed;
-        setState({ ...defaultState, ...importedState, settings: { ...defaultState.settings, ...(importedState.settings ?? {}) } });
-        if (parsed.currentMonth) setCurrentMonth(parsed.currentMonth);
-        skipNextSave.current = false;
+        const next = { ...defaultState, ...importedState, settings: { ...defaultState.settings, ...(importedState.settings ?? {}) } };
+        setState(next);
+        if (parsed.currentMonth) {
+          setCurrentMonthState(parsed.currentMonth);
+          currentMonthRef.current = parsed.currentMonth;
+        }
+        persistSnapshot(next, parsed.currentMonth ?? currentMonthRef.current);
+        skipNextDriveSave.current = false;
         return true;
       } catch {
         return false;
@@ -413,14 +445,17 @@ export function BudgetProvider({ children }: { children: ReactNode }) {
       expenses: s.expenses.filter((e) => monthKey(e.date) !== m),
     })),
     resetAll: () => {
-      setState({ ...defaultState, settings: state.settings });
-      setCurrentMonth(monthKey());
+      const next = { ...defaultState, settings: state.settings };
+      setState(next);
+      setCurrentMonthState(monthKey());
+      currentMonthRef.current = monthKey();
+      persistSnapshot(next, monthKey());
     },
     categoriesForMonth: (m) => state.categories.filter((c) => c.createdMonth === m),
     expensesForMonth: (m) => state.expenses.filter((e) => monthKey(e.date) === m),
     spentByCategory: (categoryId, m) =>
       state.expenses.filter((e) => e.categoryId === categoryId && monthKey(e.date) === m).reduce((a, b) => a + b.amount, 0),
-  }), [state, hydrated, currentMonth, syncStatus, googleConnected, lastSyncAt, lastSyncError, driveFileUrl, handleSignIn, handleSignOut, syncNow, pullFromDrive, update]);
+  }), [state, hydrated, currentMonth, syncStatus, googleConnected, lastSyncAt, lastSyncError, driveFileUrl, handleSignIn, handleSignOut, syncNow, pullFromDrive, update, setCurrentMonth, persistSnapshot]);
 
   return <BudgetContext.Provider value={api}>{children}</BudgetContext.Provider>;
 }
