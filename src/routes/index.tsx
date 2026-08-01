@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { motion } from "framer-motion";
 import { ChevronLeft, ChevronRight, Download, Plus, Trash2, Pencil } from "lucide-react";
@@ -29,7 +29,7 @@ export const Route = createFileRoute("/")({
 });
 
 function Index() {
-  const { state, currentMonth, setCurrentMonth, googleConnected, signInWithGoogle, categoriesForMonth, spentByCategory, addCategory, updateCategory, deleteCategory, copyCategoriesFrom } = useBudget();
+  const { state, currentMonth, setCurrentMonth, googleConnected, signInWithGoogle, categoriesForMonth, spentByCategory, addCategory, updateCategory, deleteCategory, copyCategoriesFrom, subscriptionMonthlyTotal, subscriptionSpendInMonth, subscriptionsDueCount, processDueSubscriptions } = useBudget();
   const [editing, setEditing] = useState<Category | null>(null);
   const [creating, setCreating] = useState(false);
   const [confirmDel, setConfirmDel] = useState<Category | null>(null);
@@ -60,6 +60,10 @@ function Index() {
     copyCategoriesFrom(prevMonth, currentMonth);
     toast.success(`Copied ${prevCats.length} categories from ${prettyMonth(prevMonth)}`);
   };
+
+  const subMonthly = subscriptionMonthlyTotal();
+  const subLogged = subscriptionSpendInMonth(currentMonth);
+  const subDue = subscriptionsDueCount();
 
   return (
     <div className="space-y-8">
@@ -150,6 +154,35 @@ function Index() {
           Download & save to Drive
         </Button>
       </motion.section>
+
+      {state.subscriptions.length > 0 && (
+        <motion.section
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="glass-card rounded-3xl p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4"
+        >
+          <div className="flex-1 grid grid-cols-2 sm:grid-cols-3 gap-4 w-full">
+            <Stat label="Subs / month" value={formatMoney(subMonthly, state.settings.currency)} />
+            <Stat label="Subs logged" value={formatMoney(subLogged, state.settings.currency)} accent />
+            {subDue > 0 && (
+              <div className="text-center sm:text-left col-span-2 sm:col-span-1">
+                <div className="text-xs text-muted-foreground uppercase tracking-wider">Due</div>
+                <div className="text-lg sm:text-xl font-bold text-primary">{subDue} to log</div>
+              </div>
+            )}
+          </div>
+          <div className="flex gap-2 w-full sm:w-auto shrink-0">
+            {subDue > 0 && (
+              <Button variant="outline" className="rounded-2xl flex-1 sm:flex-none" onClick={() => processDueSubscriptions()}>
+                Log subs
+              </Button>
+            )}
+            <Button variant="outline" className="rounded-2xl flex-1 sm:flex-none" asChild>
+              <Link to="/subscriptions">Manage</Link>
+            </Button>
+          </div>
+        </motion.section>
+      )}
 
       {/* Category grid */}
       <section>

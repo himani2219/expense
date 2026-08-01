@@ -17,6 +17,13 @@ import {
   setLastSyncError,
   type PersistedData,
 } from "./persisted";
+import {
+  applySubscriptionCharges,
+  chargeSubscription,
+  subscriptionSpendInMonth,
+  subscriptionsDueCount,
+  totalMonthlyEquivalent,
+} from "./subscriptions";
 import type { AppState, Category, Expense, Goal, Settings, Subscription, WishlistItem } from "./types";
 
 const SAVE_DEBOUNCE_MS = 400;
@@ -78,6 +85,11 @@ interface Ctx {
   categoriesForMonth: (m: string) => Category[];
   expensesForMonth: (m: string) => Expense[];
   spentByCategory: (categoryId: string, m: string) => number;
+  subscriptionMonthlyTotal: () => number;
+  subscriptionSpendInMonth: (m?: string) => number;
+  subscriptionsDueCount: () => number;
+  processDueSubscriptions: () => number;
+  logSubscriptionCharge: (id: string) => boolean;
 }
 
 const BudgetContext = createContext<Ctx | null>(null);
@@ -98,6 +110,7 @@ export function BudgetProvider({ children }: { children: ReactNode }) {
   const knownModifiedTime = useRef<string | null>(null);
   const syncErrorToastAt = useRef(0);
   const driveBootstrapComplete = useRef(false);
+  const subscriptionsProcessed = useRef(false);
   const currentMonthRef = useRef(currentMonth);
   currentMonthRef.current = currentMonth;
 
@@ -378,6 +391,42 @@ export function BudgetProvider({ children }: { children: ReactNode }) {
     });
   }, [persistSnapshot]);
 
+  const processDueSubscriptions = useCallback(() => {
+    let logged: { name: string; amount: number }[] = [];
+    update((s) => {
+      const result = applySubscriptionCharges(s, uid);
+      logged = result.logged;
+      return result.state;
+    });
+    if (logged.length > 0) {
+      toast.success(
+        `Logged ${logged.length} subscription charge${logged.length === 1 ? "" : "s"}: ${logged.map((l) => l.name).join(", ")}`,
+      );
+    }
+    return logged.length;
+  }, [update]);
+
+  const logSubscriptionCharge = useCallback((id: string) => {
+    let logged: { name: string; amount: number } | null = null;
+    update((s) => {
+      const result = chargeSubscription(s, id, uid);
+      logged = result.logged;
+      return result.state;
+    });
+    if (logged) {
+      toast.success(`Logged ${logged.name} — ${formatMoney(logged.amount, state.settings.currency)}`);
+      return true;
+    }
+    toast.info("Already logged for this billing date");
+    return false;
+  }, [update, state.settings.currency]);
+
+  useEffect(() => {
+    if (!hydrated || subscriptionsProcessed.current) return;
+    subscriptionsProcessed.current = true;
+    processDueSubscriptions();
+  }, [hydrated, processDueSubscriptions]);
+
   const api: Ctx = useMemo(() => ({
     state,
     hydrated,
@@ -455,7 +504,12 @@ export function BudgetProvider({ children }: { children: ReactNode }) {
     expensesForMonth: (m) => state.expenses.filter((e) => monthKey(e.date) === m),
     spentByCategory: (categoryId, m) =>
       state.expenses.filter((e) => e.categoryId === categoryId && monthKey(e.date) === m).reduce((a, b) => a + b.amount, 0),
-  }), [state, hydrated, currentMonth, syncStatus, googleConnected, lastSyncAt, lastSyncError, driveFileUrl, handleSignIn, handleSignOut, syncNow, pullFromDrive, update, setCurrentMonth, persistSnapshot]);
+    subscriptionMonthlyTotal: () => totalMonthlyEquivalent(state.subscriptions),
+    subscriptionSpendInMonth: (m) => subscriptionSpendInMonth(state.expenses, m ?? currentMonth),
+    subscriptionsDueCount: () => subscriptionsDueCount(state.subscriptions),
+    processDueSubscriptions,
+    logSubscriptionCharge,
+  }), [state, hydrated, currentMonth, syncStatus, googleConnected, lastSyncAt, lastSyncError, driveFileUrl, handleSignIn, handleSignOut, syncNow, pullFromDrive, update, setCurrentMonth, persistSnapshot, processDueSubscriptions, logSubscriptionCharge]);
 
   return <BudgetContext.Provider value={api}>{children}</BudgetContext.Provider>;
 }

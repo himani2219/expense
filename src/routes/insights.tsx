@@ -12,7 +12,7 @@ export const Route = createFileRoute("/insights")({
 const COLORS = ["oklch(0.78 0.14 355)", "oklch(0.75 0.13 320)", "oklch(0.72 0.13 30)", "oklch(0.72 0.12 145)", "oklch(0.72 0.14 260)", "oklch(0.7 0.12 60)"];
 
 function InsightsPage() {
-  const { state, currentMonth, categoriesForMonth, expensesForMonth, spentByCategory } = useBudget();
+  const { state, currentMonth, categoriesForMonth, expensesForMonth, spentByCategory, subscriptionMonthlyTotal, subscriptionSpendInMonth } = useBudget();
 
   const cats = categoriesForMonth(currentMonth);
   const monthExp = expensesForMonth(currentMonth);
@@ -52,6 +52,13 @@ function InsightsPage() {
   insights.push({ emoji: "🌙", title: "No-spend days", body: `${noSpendDays} day${noSpendDays === 1 ? "" : "s"} — she's mysterious.` });
   if (overCats.length) insights.push({ emoji: "🔥", title: "Overspent", body: overCats.map((c) => `${c.emoji} ${c.name}`).join(", ") });
   if (underCats.length) insights.push({ emoji: "🌱", title: "Under budget queen", body: underCats.map((c) => `${c.emoji} ${c.name}`).join(", ") });
+  if (state.subscriptions.length > 0) {
+    insights.push({
+      emoji: "🔔",
+      title: "Subscription burn",
+      body: `${formatMoney(subscriptionMonthlyTotal(), state.settings.currency)}/mo recurring · ${formatMoney(subscriptionSpendInMonth(currentMonth), state.settings.currency)} logged this month`,
+    });
+  }
 
   return (
     <div className="space-y-6">
